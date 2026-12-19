@@ -1,0 +1,155 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'verseId', 'translationCode', 'usfmCode', 'bookName',
+        'chapterNumber', 'verseNumber', 'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'verseId', 'translationCode', 'usfmCode', 'bookName',
+        'chapterNumber', 'verseNumber', 'verseText', 'label', 'description',
+        'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.userId == userId
+         && isValidBoundedString(data.verseId, 1, 128)
+         && isValidBoundedString(data.translationCode, 2, 16)
+         && isValidBoundedString(data.usfmCode, 2, 8)
+         && isValidBoundedString(data.bookName, 1, 64)
+         && data.chapterNumber is int && data.chapterNumber >= 1 && data.chapterNumber <= 200
+         && data.verseNumber is int && data.verseNumber >= 1 && data.verseNumber <= 200
+         && (!('verseText' in data) || isValidBoundedString(data.verseText, 0, 2000))
+         && (!('label' in data) || isValidBoundedString(data.label, 0, 120))
+         && (!('description' in data) || isValidBoundedString(data.description, 0, 500))
+         && data.deleted is bool
+         && data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0
+         && isValidTimestamp(data.createdAt)
+         && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHighlight(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'verseId', 'translationCode', 'usfmCode', 'bookName',
+        'chapterNumber', 'verseNumber', 'colorKey', 'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'verseId', 'translationCode', 'usfmCode', 'bookName',
+        'chapterNumber', 'verseNumber', 'verseText', 'colorKey',
+        'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.userId == userId
+         && isValidBoundedString(data.verseId, 1, 128)
+         && isValidBoundedString(data.translationCode, 2, 16)
+         && isValidBoundedString(data.usfmCode, 2, 8)
+         && isValidBoundedString(data.bookName, 1, 64)
+         && data.chapterNumber is int && data.chapterNumber >= 1 && data.chapterNumber <= 200
+         && data.verseNumber is int && data.verseNumber >= 1 && data.verseNumber <= 200
+         && (!('verseText' in data) || isValidBoundedString(data.verseText, 0, 2000))
+         && isValidBoundedString(data.colorKey, 1, 32)
+         && data.deleted is bool
+         && data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0
+         && isValidTimestamp(data.createdAt)
+         && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNote(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'noteKey', 'noteType', 'title', 'body',
+        'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'noteKey', 'noteType', 'title', 'body', 'tags',
+        'usfmCode', 'bookName', 'chapterNumber', 'verseNumber',
+        'deleted', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.userId == userId
+         && isValidBoundedString(data.noteKey, 1, 128)
+         && isValidBoundedString(data.noteType, 1, 32)
+         && isValidBoundedString(data.title, 0, 200)
+         && isValidBoundedString(data.body, 0, 20000)
+         && (!('tags' in data) || isValidBoundedString(data.tags, 0, 300))
+         && (!('usfmCode' in data) || isValidBoundedString(data.usfmCode, 0, 8))
+         && (!('bookName' in data) || isValidBoundedString(data.bookName, 0, 64))
+         && (!('chapterNumber' in data) || (data.chapterNumber is int && data.chapterNumber >= 0 && data.chapterNumber <= 200))
+         && (!('verseNumber' in data) || (data.verseNumber is int && data.verseNumber >= 0 && data.verseNumber <= 200))
+         && data.deleted is bool
+         && data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0
+         && isValidTimestamp(data.createdAt)
+         && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlanProgress(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'planId', 'dayNumber', 'completed', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'planId', 'dayNumber', 'completed', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.userId == userId
+         && isValidBoundedString(data.planId, 1, 100)
+         && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 1000
+         && data.completed is bool
+         && data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0
+         && isValidTimestamp(data.createdAt)
+         && isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(bookmarkId) && isValidBookmark(request.resource.data, userId);
+      allow update: if isOwner(userId)
+                    && isValidBookmark(request.resource.data, userId)
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/highlights/{highlightId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(highlightId) && isValidHighlight(request.resource.data, userId);
+      allow update: if isOwner(userId)
+                    && isValidHighlight(request.resource.data, userId)
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(noteId) && isValidNote(request.resource.data, userId);
+      allow update: if isOwner(userId)
+                    && isValidNote(request.resource.data, userId)
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/plan_progress/{progressId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(progressId) && isValidPlanProgress(request.resource.data, userId);
+      allow update: if isOwner(userId)
+                    && isValidPlanProgress(request.resource.data, userId)
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

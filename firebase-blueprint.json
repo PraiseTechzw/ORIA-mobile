@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "SyncedBookmark": {
+      "title": "SyncedBookmark",
+      "description": "User-owned Bible bookmark synchronized with Last-Write-Wins conflict resolution.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "verseId": { "type": "string" },
+        "translationCode": { "type": "string" },
+        "usfmCode": { "type": "string" },
+        "bookName": { "type": "string" },
+        "chapterNumber": { "type": "integer" },
+        "verseNumber": { "type": "integer" },
+        "verseText": { "type": "string" },
+        "label": { "type": "string" },
+        "description": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["userId", "verseId", "translationCode", "usfmCode", "bookName", "chapterNumber", "verseNumber", "deleted", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "SyncedHighlight": {
+      "title": "SyncedHighlight",
+      "description": "User-owned Bible verse highlight color record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "verseId": { "type": "string" },
+        "translationCode": { "type": "string" },
+        "usfmCode": { "type": "string" },
+        "bookName": { "type": "string" },
+        "chapterNumber": { "type": "integer" },
+        "verseNumber": { "type": "integer" },
+        "verseText": { "type": "string" },
+        "colorKey": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["userId", "verseId", "translationCode", "usfmCode", "bookName", "chapterNumber", "verseNumber", "colorKey", "deleted", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "SyncedNote": {
+      "title": "SyncedNote",
+      "description": "User-owned Bible study note with Last-Write-Wins merging.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "noteKey": { "type": "string" },
+        "noteType": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "tags": { "type": "string" },
+        "usfmCode": { "type": "string" },
+        "bookName": { "type": "string" },
+        "chapterNumber": { "type": "integer" },
+        "verseNumber": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["userId", "noteKey", "noteType", "title", "body", "deleted", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "SyncedPlanProgress": {
+      "title": "SyncedPlanProgress",
+      "description": "User-owned reading plan completion record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "planId": { "type": "string" },
+        "dayNumber": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["userId", "planId", "dayNumber", "completed", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/SyncedBookmark" },
+      "description": "Private user bookmarks collection."
+    },
+    "/users/{userId}/highlights/{highlightId}": {
+      "schema": { "$ref": "#/entities/SyncedHighlight" },
+      "description": "Private user verse highlights collection."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SyncedNote" },
+      "description": "Private user study notes collection."
+    },
+    "/users/{userId}/plan_progress/{progressId}": {
+      "schema": { "$ref": "#/entities/SyncedPlanProgress" },
+      "description": "Private user reading plan progress collection."
+    }
+  }
+}

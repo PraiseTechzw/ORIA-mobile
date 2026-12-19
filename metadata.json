@@ -1,0 +1,6 @@
+{
+  "name": "ORIA",
+  "description": "A tactile, offline-first Bible reading and study companion crafted with warm neumorphism, local SQLite Scripture architecture, three serene themes, and an AI Study Companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

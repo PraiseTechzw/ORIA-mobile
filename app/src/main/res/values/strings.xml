@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">ORIA</string>
+    <string name="widget_daily_verse_desc">Displays a daily offline Scripture verse from ORIA. Tap to open the passage.</string>
+    <string name="shortcut_bible_short">Read Bible</string>
+    <string name="shortcut_bible_long">Open Bible Reader</string>
+    <string name="shortcut_plans_short">Plans</string>
+    <string name="shortcut_plans_long">Open Reading Plans</string>
+    <string name="shortcut_memory_short">Memory</string>
+    <string name="shortcut_memory_long">Practice Memory Verses</string>
+    <string name="shortcut_world_short">World</string>
+    <string name="shortcut_world_long">Open Biblical World Explorer</string>
+</resources>

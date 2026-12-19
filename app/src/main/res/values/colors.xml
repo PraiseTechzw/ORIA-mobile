@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oria_splash_bg">#1E2B34</color>
+    <color name="oria_widget_gold">#E0B463</color>
+    <color name="oria_widget_ivory">#F6F1E7</color>
+    <color name="oria_widget_muted">#B9C2CB</color>
+</resources>

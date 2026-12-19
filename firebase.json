@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "ai-studio-android-oria-7f0fa88c-938a-4dc7-a419-ea4f80657625",
+    "rules": "firestore.rules"
+  }
+}

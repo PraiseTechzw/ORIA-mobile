@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude private local database (prayer journals, notes, highlights) and App Check debug store from cloud backups -->
+    <exclude domain="database" path="oria_scripture.db" />
+    <exclude domain="database" path="oria_scripture.db-wal" />
+    <exclude domain="database" path="oria_scripture.db-shm" />
+    <exclude domain="database" path="oria_scripture.db-journal" />
+    <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store" />
+</full-backup-content>

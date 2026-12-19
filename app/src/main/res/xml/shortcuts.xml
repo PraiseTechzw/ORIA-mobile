@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="read_bible"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_bible_short"
+        android:shortcutLongLabel="@string/shortcut_bible_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="oria://bible/JHN/3/16"
+            android:targetPackage="com.aistudio.oria.krmvxq"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="daily_plans"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_plans_short"
+        android:shortcutLongLabel="@string/shortcut_plans_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="oria://study/plans"
+            android:targetPackage="com.aistudio.oria.krmvxq"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="memory_verses"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_memory_short"
+        android:shortcutLongLabel="@string/shortcut_memory_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="oria://study/memory"
+            android:targetPackage="com.aistudio.oria.krmvxq"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="world_explorer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_world_short"
+        android:shortcutLongLabel="@string/shortcut_world_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="oria://study/world"
+            android:targetPackage="com.aistudio.oria.krmvxq"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+</shortcuts>
