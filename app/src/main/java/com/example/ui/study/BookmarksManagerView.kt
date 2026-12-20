@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,13 +40,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.components.EmptyState
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.NeumorphicOverflowMenu
 import com.example.core.components.NeumorphicSegmentedTabs
+import com.example.core.components.OriaActionSheetOption
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.OriaTypographyTokens
@@ -83,6 +90,11 @@ fun BookmarksManagerView(
     var showCreateFolder by remember { mutableStateOf(false) }
     var editingFolder by remember { mutableStateOf<BookmarkFolderEntity?>(null) }
     var editingBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
+    var pendingDeleteFolder by remember { mutableStateOf<BookmarkFolderEntity?>(null) }
+    var pendingDeleteBookmark by remember { mutableStateOf<BookmarkEntity?>(null) }
+    var pendingRemoveFavouriteId by remember { mutableStateOf<String?>(null) }
+
+    HideTabBarWhile(showCreateFolder || editingFolder != null || editingBookmark != null)
 
     val folderNameMap = remember(folders) { folders.associate { it.id to it.name } }
 
@@ -105,7 +117,11 @@ fun BookmarksManagerView(
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
@@ -200,10 +216,7 @@ fun BookmarksManagerView(
                                 NeumorphicIconButton(
                                     icon = Icons.Outlined.DeleteOutline,
                                     contentDescription = "Delete folder",
-                                    onClick = {
-                                        viewModel.deleteBookmarkFolder(folder.id)
-                                        selectedFolderId = null
-                                    },
+                                    onClick = { pendingDeleteFolder = folder },
                                     elevation = OriaElevation.NONE
                                 )
                             }
@@ -278,7 +291,7 @@ fun BookmarksManagerView(
                                     )
                                 }
                             }
-                            Row {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 NeumorphicIconButton(
                                     icon = Icons.Outlined.Edit,
                                     contentDescription = "Edit bookmark",
@@ -288,8 +301,34 @@ fun BookmarksManagerView(
                                 NeumorphicIconButton(
                                     icon = Icons.Outlined.DeleteOutline,
                                     contentDescription = "Remove bookmark",
-                                    onClick = { viewModel.removeBookmarkById(bm.id) },
+                                    onClick = { pendingDeleteBookmark = bm },
                                     elevation = OriaElevation.NONE
+                                )
+                                NeumorphicOverflowMenu(
+                                    contentDescription = "Bookmark options",
+                                    items = listOf(
+                                        OriaActionSheetOption(
+                                            label = "Edit bookmark",
+                                            icon = Icons.Outlined.Edit,
+                                            onClick = { editingBookmark = bm }
+                                        ),
+                                        OriaActionSheetOption(
+                                            label = "Share verse",
+                                            icon = Icons.Outlined.Share,
+                                            onClick = {
+                                                ScriptureShareHelper.sharePlainText(
+                                                    context = context,
+                                                    text = "\"${bm.verseText}\" — $refLabel (${bm.translationCode})"
+                                                )
+                                            }
+                                        ),
+                                        OriaActionSheetOption(
+                                            label = "Delete bookmark",
+                                            icon = Icons.Outlined.DeleteOutline,
+                                            isDestructive = true,
+                                            onClick = { pendingDeleteBookmark = bm }
+                                        )
+                                    )
                                 )
                             }
                         }
@@ -348,7 +387,7 @@ fun BookmarksManagerView(
                             NeumorphicIconButton(
                                 icon = Icons.Outlined.DeleteOutline,
                                 contentDescription = "Remove favourite",
-                                onClick = { viewModel.removeFavourite(fav.verseId) },
+                                onClick = { pendingRemoveFavouriteId = fav.verseId },
                                 elevation = OriaElevation.NONE
                             )
                         }
@@ -400,6 +439,46 @@ fun BookmarksManagerView(
             }
         )
     }
+    pendingDeleteFolder?.let { folder ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete \"${folder.name}\"?",
+            message = "Bookmarks inside this folder will stay saved under All Folders.",
+            confirmLabel = "Delete Folder",
+            onConfirm = {
+                viewModel.deleteBookmarkFolder(folder.id)
+                if (selectedFolderId == folder.id) selectedFolderId = null
+                pendingDeleteFolder = null
+            },
+            onDismiss = { pendingDeleteFolder = null }
+        )
+    }
+
+    pendingDeleteBookmark?.let { bm ->
+        val label = "${bm.bookName} ${bm.chapterNumber}:${bm.verseNumber}"
+        NeumorphicDeleteActionSheet(
+            title = "Delete bookmark?",
+            message = "Remove $label from your saved bookmarks.",
+            confirmLabel = "Delete Bookmark",
+            onConfirm = {
+                viewModel.removeBookmarkById(bm.id)
+                pendingDeleteBookmark = null
+            },
+            onDismiss = { pendingDeleteBookmark = null }
+        )
+    }
+
+    pendingRemoveFavouriteId?.let { favVerseId ->
+        NeumorphicDeleteActionSheet(
+            title = "Remove favourite?",
+            message = "This verse will be removed from your Favourites list.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                viewModel.removeFavourite(favVerseId)
+                pendingRemoveFavouriteId = null
+            },
+            onDismiss = { pendingRemoveFavouriteId = null }
+        )
+    }
 }
 
 @Composable
@@ -413,7 +492,7 @@ private fun FolderEditorModal(
     var name by remember { mutableStateOf(initialName) }
     var desc by remember { mutableStateOf(initialDescription) }
 
-    NeumorphicModal(onDismissRequest = onDismiss, title = title, subtitle = "Organize saved verses and passages") {
+    NeumorphicBottomSheet(onDismissRequest = onDismiss, title = title, subtitle = "Organize saved verses and passages") {
         NeumorphicInput(value = name, onValueChange = { name = it }, placeholder = "Folder name (e.g., Sermons, Promises)", imeAction = ImeAction.Next)
         Spacer(modifier = Modifier.height(10.dp))
         NeumorphicInput(value = desc, onValueChange = { desc = it }, placeholder = "Description (optional)", singleLine = false, minHeight = 80.dp)
@@ -443,7 +522,7 @@ private fun BookmarkEditModal(
     var desc by remember { mutableStateOf(bookmark.description) }
     var selectedFolder by remember { mutableStateOf(bookmark.folderId) }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = "Edit Bookmark",
         subtitle = "${bookmark.bookName} ${bookmark.chapterNumber}:${bookmark.verseNumber}"

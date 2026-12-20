@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import com.example.core.components.EmptyState
 import com.example.core.components.LoadingState
 import com.example.core.components.NeumorphicBottomSheet
+import com.example.core.components.NeumorphicBreadcrumbs
 import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.NeumorphicInput
 import com.example.core.components.NeumorphicSegmentedTabs
 import com.example.core.components.NeumorphicToggle
 import com.example.core.designsystem.AmoledOriaColors
@@ -88,6 +91,7 @@ fun BookChapterVersePickerSheet(
     val scope = rememberCoroutineScope()
 
     var selectedTestament by remember { mutableIntStateOf(if (currentBook?.testament == "NT") 1 else 0) }
+    var bookSearchQuery by remember { mutableStateOf("") }
     var pickedBook by remember { mutableStateOf<BookEntity?>(null) }
     var pickedChapter by remember { mutableStateOf<ChapterEntity?>(null) }
     var pickedBookChapters by remember { mutableStateOf<List<ChapterEntity>>(emptyList()) }
@@ -109,31 +113,23 @@ fun BookChapterVersePickerSheet(
         subtitle = subtitle
     ) {
         if (pickedBook != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                NeumorphicIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = {
-                        if (pickedChapter != null) {
-                            pickedChapter = null
-                        } else {
-                            pickedBook = null
-                        }
-                    },
-                    elevation = OriaElevation.SUBTLE
-                )
-                Text(
-                    text = if (pickedChapter != null) "Back to chapters" else "Back to books",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primaryAccent
-                )
+            val bk = pickedBook!!
+            val crumbs = buildList<Pair<String, (() -> Unit)?>> {
+                add(bk.testament to {
+                    pickedChapter = null
+                    pickedBook = null
+                })
+                add(bk.name to if (pickedChapter != null) {
+                    { pickedChapter = null }
+                } else null)
+                pickedChapter?.let { ch ->
+                    add("Ch. ${ch.chapterNumber}" to null)
+                }
             }
+            NeumorphicBreadcrumbs(
+                segments = crumbs,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
         }
 
         when {
@@ -240,18 +236,37 @@ fun BookChapterVersePickerSheet(
 
             // Step 1: Canonical 66-book picker (OT 39 / NT 27)
             else -> {
+                NeumorphicInput(
+                    value = bookSearchQuery,
+                    onValueChange = { bookSearchQuery = it },
+                    placeholder = "Search all 66 books (e.g. Psalms, John)...",
+                    leadingIcon = Icons.Rounded.Search,
+                    onClear = { bookSearchQuery = "" },
+                    singleLine = true,
+                    testTag = "book_picker_search_input"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 val otCount = remember(books) { books.count { it.testament == "OT" } }
                 val ntCount = remember(books) { books.count { it.testament == "NT" } }
-                NeumorphicSegmentedTabs(
-                    tabs = listOf("Old Testament ($otCount)", "New Testament ($ntCount)"),
-                    selectedIndex = selectedTestament,
-                    onSelect = { selectedTestament = it },
-                    testTagPrefix = "testament_tab"
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                if (bookSearchQuery.isBlank()) {
+                    NeumorphicSegmentedTabs(
+                        tabs = listOf("Old Testament ($otCount)", "New Testament ($ntCount)"),
+                        selectedIndex = selectedTestament,
+                        onSelect = { selectedTestament = it },
+                        testTagPrefix = "testament_tab"
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
-                val filteredBooks = remember(books, selectedTestament) {
-                    books.filter { if (selectedTestament == 0) it.testament == "OT" else it.testament == "NT" }
+                val filteredBooks = remember(books, selectedTestament, bookSearchQuery) {
+                    val q = bookSearchQuery.trim().lowercase()
+                    if (q.isNotEmpty()) {
+                        books.filter {
+                            it.name.lowercase().contains(q) || it.usfmCode.lowercase().contains(q)
+                        }
+                    } else {
+                        books.filter { if (selectedTestament == 0) it.testament == "OT" else it.testament == "NT" }
+                    }
                 }
 
                 LazyColumn(

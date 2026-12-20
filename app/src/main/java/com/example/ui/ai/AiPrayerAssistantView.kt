@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -41,12 +42,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.components.ErrorState
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicCheckboxRow
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.components.rememberOriaClipboardCopy
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
@@ -77,6 +82,9 @@ fun AiPrayerAssistantView(
     var personalNote by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(PrayerFilter.ALL) }
     var showJournalModal by remember { mutableStateOf(false) }
+    var pendingDeletePrayer by remember { mutableStateOf<PrayerEntryEntity?>(null) }
+
+    HideTabBarWhile(showJournalModal)
 
     val filteredPrayers = remember(uiState.savedPrayers, filter) {
         when (filter) {
@@ -97,7 +105,11 @@ fun AiPrayerAssistantView(
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -215,33 +227,13 @@ fun AiPrayerAssistantView(
                     var protectWithKeystore by remember(draft.id, draft.updatedAt) {
                         mutableStateOf(draft.isEncrypted)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = if (protectWithKeystore) colors.primaryAccent else colors.textTertiary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Protect with Android Keystore",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textPrimary
-                            )
-                        }
-                        Switch(
-                            checked = protectWithKeystore,
-                            onCheckedChange = { protectWithKeystore = it }
-                        )
-                    }
+                    NeumorphicCheckboxRow(
+                        title = "Protect with Android Keystore",
+                        subtitle = "Encrypts entry on save",
+                        checked = protectWithKeystore,
+                        onCheckedChange = { protectWithKeystore = it },
+                        testTag = "prayer_draft_keystore_checkbox"
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -394,7 +386,7 @@ fun AiPrayerAssistantView(
                             icon = Icons.Outlined.DeleteOutline,
                             contentDescription = "Delete prayer",
                             tint = colors.error,
-                            onClick = { aiViewModel.deletePrayer(prayer.id) },
+                            onClick = { pendingDeletePrayer = prayer },
                             elevation = OriaElevation.NONE
                         )
                     }
@@ -407,7 +399,7 @@ fun AiPrayerAssistantView(
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
         var encryptPersonal by remember { mutableStateOf(uiState.isKeystoreAvailable) }
-        NeumorphicModal(
+        NeumorphicBottomSheet(
             title = "Write Personal Prayer",
             subtitle = "Saved privately offline on this device",
             onDismissRequest = { showJournalModal = false }
@@ -427,33 +419,13 @@ fun AiPrayerAssistantView(
                 maxLines = 8
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = if (encryptPersonal) colors.primaryAccent else colors.textTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Encrypt with Android Keystore",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textPrimary
-                    )
-                }
-                Switch(
-                    checked = encryptPersonal,
-                    onCheckedChange = { encryptPersonal = it }
-                )
-            }
+            NeumorphicCheckboxRow(
+                title = "Encrypt with Android Keystore",
+                subtitle = "Protects this prayer entry when saved",
+                checked = encryptPersonal,
+                onCheckedChange = { encryptPersonal = it },
+                testTag = "prayer_personal_keystore_checkbox"
+            )
             Spacer(modifier = Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 NeumorphicButton(
@@ -484,5 +456,18 @@ fun AiPrayerAssistantView(
                 )
             }
         }
+    }
+
+    pendingDeletePrayer?.let { prayer ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete private prayer?",
+            message = "Permanently remove \"${prayer.title}\" from your offline prayer journal.",
+            confirmLabel = "Delete Prayer",
+            onConfirm = {
+                aiViewModel.deletePrayer(prayer.id)
+                pendingDeletePrayer = null
+            },
+            onDismiss = { pendingDeletePrayer = null }
+        )
     }
 }

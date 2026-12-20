@@ -301,6 +301,7 @@ class OriaViewModel(
                     selectedTranslations = setOf(preferredCode)
                 )
                 audioService.setSpeechRate(currentSettings.audioSpeed)
+                audioService.setPitch(currentSettings.audioPitch)
                 if (currentSettings.audioVoiceName.isNotBlank()) {
                     audioService.selectVoice(currentSettings.audioVoiceName)
                 }
@@ -1380,10 +1381,18 @@ class OriaViewModel(
     }
 
     fun setAudioSpeed(rate: Float) {
-        val clamped = rate.coerceIn(0.6f, 1.8f)
+        val clamped = ScriptureAudioService.clampSpeechRate(rate)
         audioService.setSpeechRate(clamped)
         viewModelScope.launch {
             repository.updatePreference(PreferenceKeys.AUDIO_SPEED, clamped.toString())
+        }
+    }
+
+    fun setAudioPitch(pitch: Float) {
+        val clamped = ScriptureAudioService.clampPitch(pitch)
+        audioService.setPitch(clamped)
+        viewModelScope.launch {
+            repository.updatePreference(PreferenceKeys.AUDIO_PITCH, clamped.toString())
         }
     }
 
@@ -1391,6 +1400,25 @@ class OriaViewModel(
         audioService.selectVoice(voiceName)
         viewModelScope.launch {
             repository.updatePreference(PreferenceKeys.AUDIO_VOICE_NAME, voiceName)
+        }
+    }
+
+    fun previewAudioVoice(voiceName: String) {
+        audioService.previewVoice(voiceName)
+        viewModelScope.launch {
+            repository.updatePreference(PreferenceKeys.AUDIO_VOICE_NAME, voiceName)
+        }
+    }
+
+    fun previewCurrentAudioVoice() {
+        audioService.previewCurrentVoice()
+    }
+
+    fun applyNarratorPersona(persona: com.example.domain.audio.NarratorPersona) {
+        audioService.applyPersona(persona)
+        viewModelScope.launch {
+            repository.updatePreference(PreferenceKeys.AUDIO_PITCH, ScriptureAudioService.clampPitch(persona.pitch).toString())
+            repository.updatePreference(PreferenceKeys.AUDIO_SPEED, ScriptureAudioService.clampSpeechRate(persona.speechRate).toString())
         }
     }
 
@@ -1421,12 +1449,28 @@ class OriaViewModel(
         if (readable.isEmpty()) return
 
         val title = "${book.name} ${chapter.chapterNumber}"
+        val activePersona = ScriptureAudioService.NARRATOR_PERSONAS.firstOrNull {
+            it.id == audioState.value.activePersonaId
+        }
+        val pauseScale = activePersona?.pauseMultiplier ?: 1.0f
+        val targetStartIdx = if (startVerseNumber != null) {
+            readable.indexOfFirst { it.verseNumber == startVerseNumber }.coerceAtLeast(0)
+        } else 0
         val queueItems = if (verseByVerse) {
-            readable.map { v ->
+            readable.mapIndexed { idx, v ->
+                val (formattedText, textOffset) = ScriptureAudioService.formatEbookPassageWithOffset(
+                    bookName = book.name,
+                    chapterNumber = chapter.chapterNumber,
+                    text = v.text,
+                    includeChapterIntro = idx == targetStartIdx
+                )
+                val basePause = if (v.isParagraphStart || idx == readable.lastIndex) 520L else 240L
                 AudioQueueItem(
                     label = "VERSE_${v.id}",
-                    text = "Verse ${v.verseNumber}. ${v.text}",
-                    verseNumber = v.verseNumber
+                    text = formattedText,
+                    verseNumber = v.verseNumber,
+                    pauseAfterMs = (basePause * pauseScale).toLong(),
+                    textOffset = textOffset
                 )
             }
         } else {
@@ -1434,7 +1478,12 @@ class OriaViewModel(
             listOf(
                 AudioQueueItem(
                     label = "CHAPTER_${book.name}_${chapter.chapterNumber}",
-                    text = "${book.name} chapter ${chapter.chapterNumber}. $fullText",
+                    text = ScriptureAudioService.formatEbookPassageText(
+                        bookName = book.name,
+                        chapterNumber = chapter.chapterNumber,
+                        text = fullText,
+                        includeChapterIntro = true
+                    ),
                     verseNumber = null
                 )
             )
@@ -1460,6 +1509,21 @@ class OriaViewModel(
                 }
             }
         )
+    }
+
+    fun skipAudioChapter(forward: Boolean) {
+        val wasActive = audioState.value.isSpeaking || audioState.value.isPaused
+        viewModelScope.launch {
+            val prevId = _readerState.value.currentChapter?.id
+            navigateAdjacentChapter(forward = forward)
+            kotlinx.coroutines.delay(420L)
+            val nextState = _readerState.value
+            if (nextState.currentChapter?.id != prevId && nextState.verses.isNotEmpty()) {
+                if (wasActive) {
+                    playChapterAudio(verseByVerse = settings.value.audioVerseByVerse)
+                }
+            }
+        }
     }
 
     fun pauseAudio() = audioService.pause()

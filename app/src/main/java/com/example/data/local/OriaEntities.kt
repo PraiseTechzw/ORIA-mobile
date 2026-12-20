@@ -360,6 +360,7 @@ object PreferenceKeys {
     const val SHOW_VERSE_NUMBERS = "show_verse_numbers"
     const val SHOW_SECTION_HEADINGS = "show_section_headings"
     const val AUDIO_SPEED = "audio_speed"
+    const val AUDIO_PITCH = "audio_pitch"
     const val AUDIO_VOICE_NAME = "audio_voice_name"
     const val AUDIO_AUTO_ADVANCE = "audio_auto_advance"
     const val AUDIO_VERSE_BY_VERSE = "audio_verse_by_verse"

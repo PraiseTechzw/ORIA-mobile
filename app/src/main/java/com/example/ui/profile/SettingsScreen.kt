@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +39,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Upload
@@ -65,13 +68,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
+import com.example.core.components.NeumorphicAccordion
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.NeumorphicTimePickerModal
 import com.example.core.components.NeumorphicToggle
-import com.example.core.components.SectionHeader
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.AmoledOriaColors
 import com.example.core.designsystem.DarkOriaColors
 import com.example.core.designsystem.LightOriaColors
@@ -85,10 +90,12 @@ import com.example.core.designsystem.neumorphicRaised
 import com.example.core.designsystem.toFontFamily
 import com.example.core.security.OriaAppLockHelper
 import com.example.domain.ai.isRecaptchaSiteKeyConfigured
+import com.example.domain.audio.ScriptureAudioService
 import com.example.domain.plans.DailyVerseReminderPrefs
 import com.example.domain.plans.ReadingReminderScheduler
 import com.example.ui.OriaViewModel
 import com.example.ui.bible.TranslationLibrarySheet
+import com.example.ui.bible.VoiceSelectorModal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,7 +137,9 @@ fun SettingsScreen(
     }
 
     var showTranslationLibrary by remember { mutableStateOf(false) }
+    var showVoiceSelector by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var showReminderTimePicker by remember { mutableStateOf(false) }
     var confirmClearSearch by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmClearAi by remember { mutableStateOf(false) }
@@ -144,6 +153,9 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) viewModel.restoreBackupFromUri(uri) }
 
+    val settingsListState = rememberLazyListState()
+    RegisterScrollToTop(settingsListState)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -151,6 +163,7 @@ fun SettingsScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = settingsListState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = tokens.dimensions.maxContentWidth)
@@ -193,11 +206,12 @@ fun SettingsScreen(
 
             // 1. Appearance
             item(key = "settings_appearance") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Appearance",
-                        subtitle = "Choose your reading environment"
-                    )
+                NeumorphicAccordion(
+                    title = "Appearance",
+                    subtitle = "${settings.themeMode.displayName} theme",
+                    initiallyExpanded = true,
+                    testTag = "settings_accordion_appearance"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OriaThemeMode.entries.chunked(2).forEach { rowModes ->
                             Row(
@@ -275,12 +289,13 @@ fun SettingsScreen(
 
             // 2. Reading Experience
             item(key = "settings_reading") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Reading Experience",
-                        subtitle = "Typography, layout, and translation defaults"
-                    )
-                    NeumorphicCard(elevation = OriaElevation.SOFT) {
+                NeumorphicAccordion(
+                    title = "Reading Experience",
+                    subtitle = "${settings.readerFont.displayName} · ${(settings.fontScale * 100).toInt()}% · ${settings.defaultTranslation}",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_reading"
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         // Live Scripture Preview
                         Box(
                             modifier = Modifier
@@ -464,12 +479,13 @@ fun SettingsScreen(
 
             // 3. Audio Bible (TTS)
             item(key = "settings_audio") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Audio Bible (Device TTS)",
-                        subtitle = "Generated speech synthesis · Works offline"
-                    )
-                    NeumorphicCard(elevation = OriaElevation.SOFT) {
+                NeumorphicAccordion(
+                    title = "Audio Bible (Device TTS)",
+                    subtitle = "${String.format("%.2fx", settings.audioSpeed)} pace · Offline voice synthesis",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_audio"
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsStepperRow(
                             title = "Playback Speed",
                             subtitle = "${String.format("%.2fx", settings.audioSpeed)} reading pace",
@@ -494,48 +510,73 @@ fun SettingsScreen(
                             onCheckedChange = { viewModel.setAudioAutoAdvance(it) },
                             testTag = "settings_audio_auto_advance_toggle"
                         )
-                        if (audioState.availableVoices.isNotEmpty()) {
-                            SettingsDivider()
-                            Text(
-                                text = "Device Voice",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                        SettingsDivider()
+                        val activePersona = remember(audioState.activePersonaId) {
+                            ScriptureAudioService.NARRATOR_PERSONAS.firstOrNull { it.id == audioState.activePersonaId }
+                        }
+                        val activeVoice = remember(audioState.availableVoices, audioState.selectedVoiceName) {
+                            audioState.availableVoices.firstOrNull { it.name == audioState.selectedVoiceName }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .neumorphicRaised(
+                                    cornerRadius = tokens.radius.lg,
+                                    elevation = OriaElevation.SUBTLE,
+                                    colors = colors,
+                                    accentRim = true
+                                )
+                                .clip(RoundedCornerShape(tokens.radius.lg))
+                                .clickable(role = Role.Button) { showVoiceSelector = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("settings_open_voice_selector_btn"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primaryAccentSoft),
+                                contentAlignment = Alignment.Center
                             ) {
-                                audioState.availableVoices.take(8).forEach { voice ->
-                                    val selected = audioState.selectedVoiceName == voice.name
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .neumorphicRaised(
-                                                cornerRadius = tokens.radius.pill,
-                                                elevation = if (selected) OriaElevation.SOFT else OriaElevation.SUBTLE,
-                                                colors = colors,
-                                                accentRim = selected
-                                            )
-                                            .clip(RoundedCornerShape(tokens.radius.pill))
-                                            .clickable(role = Role.RadioButton) {
-                                                viewModel.selectAudioVoice(voice.name)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = voice.displayName,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            ),
-                                            color = if (selected) colors.primaryAccent else colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = colors.primaryAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Narrator Persona & Voice",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(activePersona?.name ?: "Custom Voice")
+                                        if (activeVoice != null) append(" · ${activeVoice.displayName}")
+                                        append(" · ${String.format("%.2fx", audioState.pitch)} pitch")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Open voice selector",
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
@@ -543,12 +584,13 @@ fun SettingsScreen(
 
             // 4. Daily Reminders & Notifications
             item(key = "settings_notifications") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Daily Reminders & Notifications",
-                        subtitle = "Offline Daily Verse & notification channel controls"
-                    )
-                    NeumorphicCard(elevation = OriaElevation.SOFT) {
+                NeumorphicAccordion(
+                    title = "Daily Reminders & Notifications",
+                    subtitle = if (reminderConfig.enabled) "Daily at ${reminderConfig.formattedTime}" else "Off · Tap to configure",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_notifications"
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -611,45 +653,46 @@ fun SettingsScreen(
 
                         SettingsDivider()
 
-                        SettingsStepperRow(
-                            title = "Reminder Hour",
-                            subtitle = "Current time: ${reminderConfig.formattedTime}",
-                            onDecrease = {
-                                val updated = reminderConfig.copy(hour = (reminderConfig.hour + 23) % 24)
-                                reminderConfig = updated
-                                DailyVerseReminderPrefs.write(context, updated)
-                                if (updated.enabled) ReadingReminderScheduler.scheduleDailyVerse(context, updated.hour, updated.minute)
-                            },
-                            onIncrease = {
-                                val updated = reminderConfig.copy(hour = (reminderConfig.hour + 1) % 24)
-                                reminderConfig = updated
-                                DailyVerseReminderPrefs.write(context, updated)
-                                if (updated.enabled) ReadingReminderScheduler.scheduleDailyVerse(context, updated.hour, updated.minute)
-                            },
-                            decreaseDescription = "Earlier reminder hour",
-                            increaseDescription = "Later reminder hour"
-                        )
-
-                        SettingsDivider()
-
-                        SettingsStepperRow(
-                            title = "Reminder Minute",
-                            subtitle = "15-minute increments · ${reminderConfig.formattedTime}",
-                            onDecrease = {
-                                val updated = reminderConfig.copy(minute = (reminderConfig.minute + 45) % 60)
-                                reminderConfig = updated
-                                DailyVerseReminderPrefs.write(context, updated)
-                                if (updated.enabled) ReadingReminderScheduler.scheduleDailyVerse(context, updated.hour, updated.minute)
-                            },
-                            onIncrease = {
-                                val updated = reminderConfig.copy(minute = (reminderConfig.minute + 15) % 60)
-                                reminderConfig = updated
-                                DailyVerseReminderPrefs.write(context, updated)
-                                if (updated.enabled) ReadingReminderScheduler.scheduleDailyVerse(context, updated.hour, updated.minute)
-                            },
-                            decreaseDescription = "Earlier reminder minute",
-                            increaseDescription = "Later reminder minute"
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .clip(RoundedCornerShape(tokens.radius.md))
+                                .clickable(role = Role.Button) { showReminderTimePicker = true }
+                                .padding(vertical = 6.dp)
+                                .testTag("settings_reminder_time_picker_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = colors.primaryAccent
+                                )
+                                Column {
+                                    Text(
+                                        text = "Reminder Time",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "Tap to choose exact hour & minute",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = reminderConfig.formattedTime,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = colors.primaryAccent
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
@@ -691,12 +734,13 @@ fun SettingsScreen(
 
             // 5. Privacy, Security & Backup
             item(key = "settings_privacy") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Privacy, Security & Backup",
-                        subtitle = "Keep your study & prayer journal protected"
-                    )
-                    NeumorphicCard(elevation = OriaElevation.SOFT) {
+                NeumorphicAccordion(
+                    title = "Privacy, Security & Backup",
+                    subtitle = if (settings.appLockEnabled) "Privacy Lock on · Backup & Sync" else "App Lock, Cloud Sync & JSON backup",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_privacy"
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsToggleRow(
                             title = "Device Privacy Lock",
                             subtitle = "Require fingerprint/PIN & block screenshots",
@@ -785,13 +829,14 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Storage & Data
+            // 6. Storage & Data
             item(key = "settings_storage") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(
-                        title = "Storage & Data",
-                        subtitle = "Installed Bible translations are kept intact"
-                    )
+                NeumorphicAccordion(
+                    title = "Storage & Data",
+                    subtitle = "Clear caches or personal study data",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_storage"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -834,11 +879,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. About ORIA
+            // 7. About ORIA
             item(key = "settings_about") {
-                Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
-                    SectionHeader(title = "About ORIA")
-                    NeumorphicCard(elevation = OriaElevation.SUBTLE) {
+                NeumorphicAccordion(
+                    title = "About ORIA",
+                    subtitle = "v${BuildConfig.VERSION_NAME} · Offline Bible Sanctuary",
+                    initiallyExpanded = false,
+                    testTag = "settings_accordion_about"
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -876,11 +925,32 @@ fun SettingsScreen(
         }
     }
 
+    if (showReminderTimePicker) {
+        NeumorphicTimePickerModal(
+            title = "Daily Verse Reminder Time",
+            initialHour = reminderConfig.hour,
+            initialMinute = reminderConfig.minute,
+            onDismiss = { showReminderTimePicker = false },
+            onConfirm = { h, m ->
+                val updated = reminderConfig.copy(hour = h, minute = m)
+                reminderConfig = updated
+                DailyVerseReminderPrefs.write(context, updated)
+                if (updated.enabled) {
+                    ReadingReminderScheduler.scheduleDailyVerse(context, updated.hour, updated.minute)
+                    viewModel.notifyMessage("Daily Verse reminder updated to ${updated.formattedTime}")
+                } else {
+                    viewModel.notifyMessage("Preferred reminder time saved (${updated.formattedTime})")
+                }
+                showReminderTimePicker = false
+            }
+        )
+    }
+
     if (confirmClearSearch) {
-        ConfirmDestructiveModal(
-            title = "Clear Search History?",
-            subtitle = "Removes your saved offline search terms.",
-            confirmLabel = "Clear",
+        NeumorphicDeleteActionSheet(
+            title = "Clear search history?",
+            message = "Removes your saved offline search terms.",
+            confirmLabel = "Clear History",
             onDismiss = { confirmClearSearch = false },
             onConfirm = {
                 viewModel.clearSearchHistory()
@@ -890,10 +960,10 @@ fun SettingsScreen(
     }
 
     if (confirmClearHistory) {
-        ConfirmDestructiveModal(
-            title = "Reset Reading History?",
-            subtitle = "Your bookmarks, notes, highlights, and reading plans will remain untouched.",
-            confirmLabel = "Reset",
+        NeumorphicDeleteActionSheet(
+            title = "Reset reading history?",
+            message = "Your bookmarks, notes, highlights, and reading plans will remain untouched.",
+            confirmLabel = "Reset History",
             onDismiss = { confirmClearHistory = false },
             onConfirm = {
                 viewModel.clearReadingHistory()
@@ -903,10 +973,10 @@ fun SettingsScreen(
     }
 
     if (confirmClearAi && onClearAiHistory != null) {
-        ConfirmDestructiveModal(
-            title = "Delete AI History?",
-            subtitle = "Removes all local AI study conversations and responses.",
-            confirmLabel = "Delete",
+        NeumorphicDeleteActionSheet(
+            title = "Delete AI history?",
+            message = "Removes all local AI study conversations and responses.",
+            confirmLabel = "Delete AI History",
             onDismiss = { confirmClearAi = false },
             onConfirm = {
                 onClearAiHistory()
@@ -916,10 +986,10 @@ fun SettingsScreen(
     }
 
     if (confirmClearAllData) {
-        ConfirmDestructiveModal(
-            title = "Delete All Personal Data?",
-            subtitle = "Permanently deletes bookmarks, highlights, notes, memory verses, reading history, plans progress, prayers, sermons, lessons, and AI conversations from this device.",
-            confirmLabel = "Delete All",
+        NeumorphicDeleteActionSheet(
+            title = "Delete all personal data?",
+            message = "Permanently deletes bookmarks, highlights, notes, memory verses, reading history, plans progress, prayers, sermons, lessons, and AI conversations from this device.",
+            confirmLabel = "Delete All Data",
             onDismiss = { confirmClearAllData = false },
             onConfirm = {
                 viewModel.deleteAllLocalStudyData { onClearAllPersonalData?.invoke() }
@@ -947,6 +1017,18 @@ fun SettingsScreen(
             onVerify = { viewModel.verifyTranslation(it) },
             onUninstall = { viewModel.uninstallTranslation(it) },
             onDismissError = { viewModel.dismissImportError() }
+        )
+    }
+
+    if (showVoiceSelector) {
+        VoiceSelectorModal(
+            audioState = audioState,
+            onDismiss = { showVoiceSelector = false },
+            onSelectPersona = { viewModel.applyNarratorPersona(it) },
+            onSetPitch = { viewModel.setAudioPitch(it) },
+            onSelectVoice = { viewModel.selectAudioVoice(it) },
+            onPreviewVoice = { viewModel.previewAudioVoice(it) },
+            onPreviewCurrent = { viewModel.previewCurrentAudioVoice() }
         )
     }
 }
@@ -1040,38 +1122,5 @@ private fun SettingsToggleRow(
             label = title,
             testTag = testTag
         )
-    }
-}
-
-@Composable
-private fun ConfirmDestructiveModal(
-    title: String,
-    subtitle: String,
-    confirmLabel: String,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    NeumorphicModal(
-        onDismissRequest = onDismiss,
-        title = title,
-        subtitle = subtitle
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            NeumorphicButton(
-                text = "Cancel",
-                onClick = onDismiss,
-                style = NeumorphicButtonStyle.SECONDARY,
-                modifier = Modifier.weight(1f)
-            )
-            NeumorphicButton(
-                text = confirmLabel,
-                onClick = onConfirm,
-                style = NeumorphicButtonStyle.PRIMARY,
-                modifier = Modifier.weight(1f)
-            )
-        }
     }
 }

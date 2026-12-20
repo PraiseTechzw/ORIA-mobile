@@ -1,6 +1,12 @@
 package com.example.core.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -304,6 +310,8 @@ fun VerseTile(
     isSelected: Boolean = false,
     isMultiSelectActive: Boolean = false,
     isBeingSpoken: Boolean = false,
+    spokenRange: IntRange? = null,
+    dimForAudioFocus: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
@@ -321,6 +329,11 @@ fun VerseTile(
         },
         animationSpec = tween(tokens.animation.fastMs),
         label = "verse_bg"
+    )
+    val rowAlpha by animateFloatAsState(
+        targetValue = if (dimForAudioFocus && !isBeingSpoken && !isSelected) 0.56f else 1f,
+        animationSpec = tween(durationMillis = 260),
+        label = "verse_audio_focus_alpha"
     )
 
     val baseSizeSp = 17.5f * fontScale
@@ -352,6 +365,7 @@ fun VerseTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .alpha(rowAlpha)
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(tokens.radius.md))
                 .background(containerBg)
@@ -359,7 +373,7 @@ fun VerseTile(
                     if (isSelected || isBeingSpoken) {
                         Modifier.border(
                             width = 1.dp,
-                            color = colors.primaryAccent.copy(alpha = if (isBeingSpoken) 0.7f else 0.45f),
+                            color = colors.primaryAccent.copy(alpha = if (isBeingSpoken) 0.75f else 0.45f),
                             shape = RoundedCornerShape(tokens.radius.md)
                         )
                     } else {
@@ -382,13 +396,32 @@ fun VerseTile(
             verticalAlignment = Alignment.Top
         ) {
             if (isBeingSpoken && !isMultiSelectActive) {
+                val pulseTransition = rememberInfiniteTransition(label = "spoken_bar_pulse")
+                val barAlpha by pulseTransition.animateFloat(
+                    initialValue = 0.65f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "spoken_bar_alpha"
+                )
+                val barHeight by pulseTransition.animateFloat(
+                    initialValue = 16f,
+                    targetValue = 22f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "spoken_bar_height"
+                )
                 Box(
                     modifier = Modifier
-                        .padding(top = 5.dp, end = 8.dp)
-                        .width(3.dp)
-                        .height(18.dp)
+                        .padding(top = 4.dp, end = 8.dp)
+                        .width(3.5.dp)
+                        .height(barHeight.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(colors.primaryAccent)
+                        .background(colors.primaryAccent.copy(alpha = barAlpha))
                 )
             }
             if (isMultiSelectActive) {
@@ -423,7 +456,27 @@ fun VerseTile(
                             append("$verseNumber\u00A0")
                         }
                     }
-                    append(displayText)
+                    val startIdx = if (isBeingSpoken && spokenRange != null && !isOmittedInEdition && displayText.isNotEmpty()) {
+                        spokenRange.first.coerceIn(0, displayText.length)
+                    } else -1
+                    val endIdx = if (startIdx >= 0 && spokenRange != null) {
+                        (spokenRange.last + 1).coerceIn(startIdx, displayText.length)
+                    } else -1
+                    if (startIdx >= 0 && endIdx > startIdx) {
+                        if (startIdx > 0) append(displayText.substring(0, startIdx))
+                        withStyle(
+                            SpanStyle(
+                                background = colors.primaryAccent.copy(alpha = 0.28f),
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        ) {
+                            append(displayText.substring(startIdx, endIdx))
+                        }
+                        if (endIdx < displayText.length) append(displayText.substring(endIdx))
+                    } else {
+                        append(displayText)
+                    }
                 },
                 style = scriptureStyle,
                 modifier = Modifier.weight(1f)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -34,8 +35,10 @@ import com.example.core.components.ErrorState
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.components.rememberOriaClipboardCopy
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
@@ -55,6 +58,7 @@ fun AiSermonStudioView(
 
     var topicInput by remember { mutableStateOf(uiState.activeContextPassage?.referenceLabel.orEmpty()) }
     var audienceInput by remember { mutableStateOf("Church Congregation") }
+    var pendingDeleteSermon by remember { mutableStateOf<SermonEntity?>(null) }
 
     fun formatSermon(s: SermonEntity): String = buildString {
         appendLine(s.title)
@@ -76,7 +80,11 @@ fun AiSermonStudioView(
         appendLine("PRAYER POINTS\n${s.prayerPointsText}")
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -195,13 +203,26 @@ fun AiSermonStudioView(
                             icon = Icons.Outlined.DeleteOutline,
                             contentDescription = "Delete sermon",
                             tint = colors.error,
-                            onClick = { aiViewModel.deleteSermon(sermon.id) },
+                            onClick = { pendingDeleteSermon = sermon },
                             elevation = OriaElevation.NONE
                         )
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteSermon?.let { sermon ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete sermon?",
+            message = "Permanently remove \"${sermon.title}\" from your saved sermons.",
+            confirmLabel = "Delete Sermon",
+            onConfirm = {
+                aiViewModel.deleteSermon(sermon.id)
+                pendingDeleteSermon = null
+            },
+            onDismiss = { pendingDeleteSermon = null }
+        )
     }
 }
 

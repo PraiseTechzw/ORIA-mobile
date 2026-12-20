@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -46,13 +47,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.LocalTabRetapCoordinator
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.components.SectionHeader
+import com.example.core.components.TabRetapCoordinator
+import com.example.core.components.TabRetapEffect
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -66,6 +72,7 @@ import com.example.ui.bible.TranslationLibrarySheet
 @Composable
 fun ProfileScreen(
     viewModel: OriaViewModel,
+    reTapSignal: Int = 0,
     onClearAiHistory: (() -> Unit)? = null,
     onClearAllPersonalData: (() -> Unit)? = null,
     bottomPadding: PaddingValues = PaddingValues(bottom = 112.dp)
@@ -89,20 +96,48 @@ fun ProfileScreen(
     var showNameModal by remember { mutableStateOf(false) }
     var showTranslationLibrary by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    val profileListState = rememberLazyListState()
+    val retapCoordinator = remember { TabRetapCoordinator() }
+
+    HideTabBarWhile(showSettings || showTranslationLibrary || showPrivacySheet || showNameModal)
+
+    TabRetapEffect(
+        reTapSignal = reTapSignal,
+        coordinator = retapCoordinator,
+        onResetToFirstScreen = {
+            when {
+                showTranslationLibrary -> showTranslationLibrary = false
+                showPrivacySheet -> showPrivacySheet = false
+                showNameModal -> showNameModal = false
+                showSettings -> showSettings = false
+            }
+        }
+    )
 
     if (showSettings) {
-        SettingsScreen(
-            viewModel = viewModel,
-            onBack = { showSettings = false },
-            onClearAiHistory = onClearAiHistory,
-            onClearAllPersonalData = onClearAllPersonalData,
-            bottomPadding = bottomPadding
-        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalTabRetapCoordinator provides retapCoordinator
+        ) {
+            SettingsScreen(
+                viewModel = viewModel,
+                onBack = { showSettings = false },
+                onClearAiHistory = onClearAiHistory,
+                onClearAllPersonalData = onClearAllPersonalData,
+                bottomPadding = bottomPadding
+            )
+        }
         return
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTabRetapCoordinator provides retapCoordinator
+    ) {
+        RegisterScrollToTop(profileListState)
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = profileListState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = tokens.dimensions.maxContentWidth)
@@ -353,7 +388,7 @@ fun ProfileScreen(
 
     if (showNameModal) {
         var draft by remember { mutableStateOf(settings.userDisplayName) }
-        NeumorphicModal(
+        NeumorphicBottomSheet(
             onDismissRequest = { showNameModal = false },
             title = "Display Name",
             subtitle = "Personalizes your Home greeting offline"

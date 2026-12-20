@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,12 +48,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.NeumorphicOverflowMenu
+import com.example.core.components.OriaActionSheetOption
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -81,9 +88,13 @@ fun MemoryVersesView(
     val cards by viewModel.memoryVerses.collectAsStateWithLifecycle()
     val nowMs = remember { System.currentTimeMillis() }
 
+    var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(MemoryFilter.ALL) }
     var selectedCollection by remember { mutableStateOf<String?>(null) }
     var activeCard by remember { mutableStateOf<MemoryVerseEntity?>(null) }
+    var pendingDeleteCard by remember { mutableStateOf<MemoryVerseEntity?>(null) }
+
+    HideTabBarWhile(activeCard != null)
 
     val collections = remember(cards) {
         cards.map { it.collectionLabel }.filter { it.isNotBlank() }.distinct().sorted()
@@ -91,7 +102,8 @@ fun MemoryVersesView(
     val dueCount = remember(cards, nowMs) { cards.count { it.nextReviewAt <= nowMs } }
     val masteredCount = remember(cards) { cards.count { it.masteryLevel == "MASTERED" } }
 
-    val filtered = remember(cards, filter, selectedCollection, nowMs) {
+    val filtered = remember(cards, filter, selectedCollection, nowMs, query) {
+        val q = query.trim().lowercase()
         cards.filter { card ->
             val matchesStatus = when (filter) {
                 MemoryFilter.ALL -> true
@@ -100,11 +112,19 @@ fun MemoryVersesView(
                 MemoryFilter.MASTERED -> card.masteryLevel == "MASTERED"
             }
             val matchesCollection = selectedCollection == null || card.collectionLabel == selectedCollection
-            matchesStatus && matchesCollection
+            val matchesQuery = q.isEmpty() ||
+                card.referenceLabel.lowercase().contains(q) ||
+                card.verseText.lowercase().contains(q) ||
+                card.collectionLabel.lowercase().contains(q)
+            matchesStatus && matchesCollection && matchesQuery
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -124,6 +144,14 @@ fun MemoryVersesView(
         // Action Bar
         item(key = "memory_filters") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeumorphicInput(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Search memory verses or collections",
+                    leadingIcon = Icons.Rounded.Search,
+                    onClear = { query = "" },
+                    testTag = "memory_search_input"
+                )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -294,8 +322,29 @@ fun MemoryVersesView(
                                     icon = Icons.Outlined.DeleteOutline,
                                     contentDescription = "Remove from memory deck",
                                     tint = colors.error,
-                                    onClick = { viewModel.deleteMemoryCard(card.id) },
+                                    onClick = { pendingDeleteCard = card },
                                     elevation = OriaElevation.NONE
+                                )
+                                NeumorphicOverflowMenu(
+                                    contentDescription = "Memory verse options",
+                                    items = listOf(
+                                        OriaActionSheetOption(
+                                            label = "Practice now",
+                                            icon = Icons.Rounded.PlayArrow,
+                                            onClick = { activeCard = card }
+                                        ),
+                                        OriaActionSheetOption(
+                                            label = "Open in Bible",
+                                            icon = Icons.Outlined.AutoStories,
+                                            onClick = { onOpenPassage(card.usfmCode, card.chapterNumber, card.startVerse) }
+                                        ),
+                                        OriaActionSheetOption(
+                                            label = "Remove from deck",
+                                            icon = Icons.Outlined.DeleteOutline,
+                                            isDestructive = true,
+                                            onClick = { pendingDeleteCard = card }
+                                        )
+                                    )
                                 )
                             }
                         }
@@ -316,6 +365,19 @@ fun MemoryVersesView(
                 viewModel.reviewMemoryCard(card, rating, accuracy)
                 activeCard = null
             }
+        )
+    }
+
+    pendingDeleteCard?.let { card ->
+        NeumorphicDeleteActionSheet(
+            title = "Remove ${card.referenceLabel}?",
+            message = "This removes the verse and its SM-2 review schedule from your memory deck.",
+            confirmLabel = "Remove Verse",
+            onConfirm = {
+                viewModel.deleteMemoryCard(card.id)
+                pendingDeleteCard = null
+            },
+            onDismiss = { pendingDeleteCard = null }
         )
     }
 }
@@ -405,11 +467,10 @@ private fun MemoryPracticeModal(
         ScriptureMemoryEngine.generateBlankClue(card.verseText, hideEvery = 3)
     }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = card.referenceLabel,
-        subtitle = "${card.collectionLabel} · ${card.translationCode} · Interval ${card.intervalDays}d",
-        testTag = "memory_practice_modal"
+        subtitle = "${card.collectionLabel} · ${card.translationCode} · Interval ${card.intervalDays}d"
     ) {
         // 4 Practice Mode Selector
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

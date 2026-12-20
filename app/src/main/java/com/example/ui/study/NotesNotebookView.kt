@@ -21,13 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatBold
@@ -60,12 +63,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.components.EmptyState
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.NeumorphicOverflowMenu
+import com.example.core.components.OriaActionSheetOption
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -94,6 +102,9 @@ fun NotesNotebookView(
     var typeFilter by remember { mutableStateOf("ALL") }
     var showCreate by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
+    var pendingDeleteNote by remember { mutableStateOf<NoteEntity?>(null) }
+
+    HideTabBarWhile(showCreate || showCreateExternal || editingNote != null)
 
     val filtered = remember(notes, query, typeFilter) {
         val q = query.trim().lowercase()
@@ -109,7 +120,11 @@ fun NotesNotebookView(
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
@@ -194,12 +209,40 @@ fun NotesNotebookView(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        NeumorphicIconButton(
-                            icon = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Delete note",
-                            onClick = { viewModel.deleteNote(note.id) },
-                            elevation = OriaElevation.NONE
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NeumorphicIconButton(
+                                icon = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete note",
+                                onClick = { pendingDeleteNote = note },
+                                elevation = OriaElevation.NONE
+                            )
+                            NeumorphicOverflowMenu(
+                                contentDescription = "Note options",
+                                items = listOf(
+                                    OriaActionSheetOption(
+                                        label = "Edit note",
+                                        icon = Icons.Outlined.Edit,
+                                        onClick = { editingNote = note }
+                                    ),
+                                    OriaActionSheetOption(
+                                        label = "Share note",
+                                        icon = Icons.Outlined.Share,
+                                        onClick = {
+                                            ScriptureShareHelper.sharePlainText(
+                                                context = context,
+                                                text = "${note.title}\n\n${note.body}"
+                                            )
+                                        }
+                                    ),
+                                    OriaActionSheetOption(
+                                        label = "Delete note",
+                                        icon = Icons.Outlined.DeleteOutline,
+                                        isDestructive = true,
+                                        onClick = { pendingDeleteNote = note }
+                                    )
+                                )
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     MarkdownPreviewBlock(
@@ -291,6 +334,19 @@ fun NotesNotebookView(
             }
         )
     }
+
+    pendingDeleteNote?.let { note ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete note?",
+            message = "Permanently delete \"${note.title.ifBlank { "Untitled Note" }}\" from your local notebook.",
+            confirmLabel = "Delete Note",
+            onConfirm = {
+                viewModel.deleteNote(note.id)
+                pendingDeleteNote = null
+            },
+            onDismiss = { pendingDeleteNote = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -322,11 +378,10 @@ fun RichNoteEditorModal(
         body = if (body.isEmpty()) snippet else "$body\n$snippet"
     }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = heading,
-        subtitle = "Rich text notebook · Stored locally",
-        testTag = "study_note_editor_modal"
+        subtitle = "Rich text notebook · Stored locally"
     ) {
         Column(
             modifier = Modifier

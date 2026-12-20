@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -42,10 +43,13 @@ import com.example.core.components.ErrorState
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
+import com.example.data.local.QuizAttemptEntity
 import com.example.domain.ai.AiCuratedLists
 import com.example.domain.ai.AiJsonParsers
 import com.example.domain.ai.QuizDifficulty
@@ -71,8 +75,14 @@ fun AiQuizArenaView(
     var questionType by remember { mutableStateOf(QuizQuestionType.MIXED) }
     var questionCount by remember { mutableIntStateOf(5) }
     var fillBlankInput by remember { mutableStateOf("") }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    var pendingDeleteAttempt by remember { mutableStateOf<QuizAttemptEntity?>(null) }
+
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -430,9 +440,9 @@ fun AiQuizArenaView(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.error,
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clickable(role = Role.Button) { aiViewModel.clearQuizHistory() }
-                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button) { confirmClearHistory = true }
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -465,7 +475,7 @@ fun AiQuizArenaView(
                                 icon = Icons.Outlined.DeleteOutline,
                                 contentDescription = "Delete quiz attempt",
                                 tint = colors.error,
-                                onClick = { aiViewModel.deleteQuizAttempt(attempt.id) },
+                                onClick = { pendingDeleteAttempt = attempt },
                                 elevation = OriaElevation.NONE
                             )
                         }
@@ -473,5 +483,31 @@ fun AiQuizArenaView(
                 }
             }
         }
+    }
+
+    if (confirmClearHistory) {
+        NeumorphicDeleteActionSheet(
+            title = "Clear all quiz history?",
+            message = "This removes all ${uiState.quizAttempts.size} saved quiz scores from this device.",
+            confirmLabel = "Clear History",
+            onConfirm = {
+                aiViewModel.clearQuizHistory()
+                confirmClearHistory = false
+            },
+            onDismiss = { confirmClearHistory = false }
+        )
+    }
+
+    pendingDeleteAttempt?.let { attempt ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete quiz attempt?",
+            message = "Remove \"${attempt.title}\" (${attempt.score}/${attempt.totalQuestions}) from history.",
+            confirmLabel = "Delete Attempt",
+            onConfirm = {
+                aiViewModel.deleteQuizAttempt(attempt.id)
+                pendingDeleteAttempt = null
+            },
+            onDismiss = { pendingDeleteAttempt = null }
+        )
     }
 }

@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Highlight
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +42,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.components.EmptyState
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.NeumorphicInput
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.HighlightSwatch
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
@@ -63,8 +68,10 @@ fun HighlightsManagerView(
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
+    var query by remember { mutableStateOf("") }
     var selectedColorFilter by remember { mutableStateOf<String?>(null) }
     var groupByBook by remember { mutableStateOf(true) }
+    var pendingDeleteHighlight by remember { mutableStateOf<HighlightEntity?>(null) }
 
     val customKeys = remember(highlights, settings.customHighlightColors) {
         val fromDb = highlights.mapNotNull { h -> h.customColorHex?.let { h.colorKey to it } }.toMap()
@@ -72,9 +79,16 @@ fun HighlightsManagerView(
         fromPrefs + fromDb
     }
 
-    val filtered = remember(highlights, selectedColorFilter) {
-        if (selectedColorFilter == null) highlights
-        else highlights.filter { it.colorKey == selectedColorFilter }
+    val filtered = remember(highlights, selectedColorFilter, query) {
+        val q = query.trim().lowercase()
+        highlights.filter { hl ->
+            val matchColor = selectedColorFilter == null || hl.colorKey == selectedColorFilter
+            val matchQuery = q.isEmpty() ||
+                hl.bookName.lowercase().contains(q) ||
+                hl.verseText.lowercase().contains(q) ||
+                "${hl.chapterNumber}:${hl.verseNumber}".contains(q)
+            matchColor && matchQuery
+        }
     }
 
     val grouped = remember(filtered) {
@@ -85,11 +99,25 @@ fun HighlightsManagerView(
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
     ) {
+        item(key = "hl_search") {
+            NeumorphicInput(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search highlighted verses or books",
+                leadingIcon = Icons.Rounded.Search,
+                onClear = { query = "" },
+                testTag = "highlights_search_input"
+            )
+        }
         // Controls Row (Group toggle + Export)
         item(key = "hl_controls") {
             Row(
@@ -180,7 +208,7 @@ fun HighlightsManagerView(
                             }
                             onOpenPassage(usfm, hl.chapterNumber, hl.verseNumber)
                         },
-                        onRemove = { viewModel.removeHighlight(hl.verseId) }
+                        onRemove = { pendingDeleteHighlight = hl }
                     )
                 }
             }
@@ -194,10 +222,23 @@ fun HighlightsManagerView(
                         }
                         onOpenPassage(usfm, hl.chapterNumber, hl.verseNumber)
                     },
-                    onRemove = { viewModel.removeHighlight(hl.verseId) }
+                    onRemove = { pendingDeleteHighlight = hl }
                 )
             }
         }
+    }
+
+    pendingDeleteHighlight?.let { hl ->
+        NeumorphicDeleteActionSheet(
+            title = "Remove highlight?",
+            message = "Clear highlight ink from ${hl.bookName} ${hl.chapterNumber}:${hl.verseNumber}.",
+            confirmLabel = "Remove Highlight",
+            onConfirm = {
+                viewModel.removeHighlight(hl.verseId)
+                pendingDeleteHighlight = null
+            },
+            onDismiss = { pendingDeleteHighlight = null }
+        )
     }
 }
 

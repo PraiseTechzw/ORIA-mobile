@@ -1,5 +1,6 @@
 package com.example.ui.study
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Map
@@ -38,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +55,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -70,6 +75,7 @@ import com.example.domain.reference.WorldExplorerData
 private enum class WorldExplorerTab(val label: String, val icon: ImageVector) {
     MAP("Atlas & Map", Icons.Rounded.Map),
     JOURNEYS("Journeys", Icons.Rounded.Route),
+    DIAGRAMS("Diagrams", Icons.Rounded.BarChart),
     TIMELINE("Timeline", Icons.Rounded.Timeline),
     KINGS("OT Kings", Icons.Rounded.MilitaryTech),
     TREES("Family Trees", Icons.Rounded.AccountTree),
@@ -102,6 +108,16 @@ fun WorldExplorerView(
     var eventModalTarget by remember { mutableStateOf<HistoricalEventRecord?>(null) }
     var selectedNode by remember { mutableStateOf<KnowledgeNode?>(null) }
     var selectedBook by remember { mutableStateOf<BookIntroEntry?>(null) }
+    val tabRowState = rememberLazyListState()
+
+    // Pressing Back inside a secondary World Explorer tool returns to the Atlas map first
+    BackHandler(enabled = subTab != WorldExplorerTab.MAP) {
+        subTab = WorldExplorerTab.MAP
+    }
+
+    LaunchedEffect(subTab) {
+        tabRowState.animateScrollToItem(subTab.ordinal)
+    }
 
     val q = searchQuery.trim().lowercase()
 
@@ -162,14 +178,18 @@ fun WorldExplorerView(
         }
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Icon-Rich Exploration Dashboard Tabs (10 Interactive Tools)
+        // Icon-Rich Exploration Dashboard Tabs (11 Interactive Tools)
         item(key = "world_tabs") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(state = tabRowState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(WorldExplorerTab.entries) { tab ->
                     val selected = subTab == tab
                     Row(
@@ -222,7 +242,7 @@ fun WorldExplorerView(
         }
 
         // Unified Search Bar
-        if (subTab != WorldExplorerTab.TREES) {
+        if (subTab != WorldExplorerTab.TREES && subTab != WorldExplorerTab.DIAGRAMS) {
             item(key = "world_search") {
                 NeumorphicInput(
                     value = searchQuery,
@@ -358,6 +378,8 @@ fun WorldExplorerView(
                 }
             }
 
+            WorldExplorerTab.DIAGRAMS -> bibleDiagramsItems(onOpenPassage)
+
             WorldExplorerTab.TIMELINE -> timelineEraItems(filteredEras, { eventModalTarget = it }, onOpenPassage)
 
             WorldExplorerTab.KINGS -> otKingsItems(filteredKings, kingsFilter, { kingsFilter = it }, onOpenPassage)
@@ -439,7 +461,7 @@ fun WorldExplorerView(
     // Place Detail Modal
     placeModalTarget?.let { place ->
         val relatedEvents = remember(place.id) { WorldExplorerData.events.filter { it.placeId == place.id } }
-        NeumorphicModal(
+        NeumorphicBottomSheet(
             title = place.name,
             subtitle = "${place.region} · ${place.modernName} · ${String.format("%.2f°N, %.2f°E", place.lat, place.lon)}",
             onDismissRequest = { placeModalTarget = null }
@@ -484,7 +506,7 @@ fun WorldExplorerView(
     eventModalTarget?.let { ev ->
         val place = WorldExplorerData.placeById[ev.placeId]
         val linked = remember(ev.id) { ev.relatedEventIds.mapNotNull { WorldExplorerData.eventById[it] } }
-        NeumorphicModal(
+        NeumorphicBottomSheet(
             title = ev.title,
             subtitle = "${ev.approxDate}${if (place != null) " · ${place.name}" else ""}",
             onDismissRequest = { eventModalTarget = null }
@@ -524,7 +546,7 @@ fun WorldExplorerView(
     // Knowledge Node Modal
     selectedNode?.let { node ->
         val related = remember(node.id) { ScriptureIntelligenceEngine.findRelated(node, limit = 8) }
-        NeumorphicModal(title = node.title, subtitle = "${node.kind.label} · ${node.subtitle}", onDismissRequest = { selectedNode = null }) {
+        NeumorphicBottomSheet(title = node.title, subtitle = "${node.kind.label} · ${node.subtitle}", onDismissRequest = { selectedNode = null }) {
             Text(node.summary, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
             if (node.citations.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -550,7 +572,7 @@ fun WorldExplorerView(
 
     // Book Introduction Modal
     selectedBook?.let { book ->
-        NeumorphicModal(title = book.bookName, subtitle = "${book.testament} · ${book.division} · ${book.literaryStyle}", onDismissRequest = { selectedBook = null }) {
+        NeumorphicBottomSheet(title = book.bookName, subtitle = "${book.testament} · ${book.division} · ${book.literaryStyle}", onDismissRequest = { selectedBook = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(book.coreTheme, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                 Text("Authorship: ${book.authorshipTradition}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)

@@ -1,8 +1,12 @@
 package com.example.ui.study
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +22,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.core.components.LocalTabRetapCoordinator
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.TabRetapCoordinator
+import com.example.core.components.TabRetapEffect
 import com.example.core.designsystem.OriaTheme
 import com.example.domain.bible.CanonicalBibleCatalog
 import com.example.ui.OriaViewModel
@@ -52,6 +62,7 @@ enum class StudyTab(val label: String) {
 fun StudyScreen(
     viewModel: OriaViewModel,
     initialTab: Int = 0,
+    reTapSignal: Int = 0,
     onOpenBibleChapter: (String, Int) -> Unit,
     onOpenBiblePassage: (usfmCode: String, chapter: Int, verse: Int) -> Unit = { usfm, ch, _ ->
         val name = CanonicalBibleCatalog.byUsfmCode[usfm]?.englishName ?: usfm
@@ -66,6 +77,25 @@ fun StudyScreen(
         mutableIntStateOf(initialTab.coerceIn(0, StudyTab.entries.lastIndex))
     }
     var triggerCreateNote by remember { mutableStateOf(false) }
+    val tabRowState = rememberLazyListState()
+    val retapCoordinator = remember { TabRetapCoordinator() }
+
+    TabRetapEffect(
+        reTapSignal = reTapSignal,
+        coordinator = retapCoordinator,
+        onResetToFirstScreen = {
+            if (selectedTab != 0) selectedTab = 0
+        }
+    )
+
+    // Ensure pressing system Back inside secondary Study tabs returns to Search first
+    BackHandler(enabled = selectedTab != 0) {
+        selectedTab = 0
+    }
+
+    LaunchedEffect(selectedTab) {
+        tabRowState.animateScrollToItem(selectedTab)
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -110,6 +140,7 @@ fun StudyScreen(
             Spacer(modifier = Modifier.height(tokens.spacing.md))
 
             LazyRow(
+                state = tabRowState,
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -125,12 +156,19 @@ fun StudyScreen(
 
             Spacer(modifier = Modifier.height(tokens.spacing.md))
 
-            AnimatedContent(
-                targetState = StudyTab.entries[selectedTab],
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "study_tab_content",
-                modifier = Modifier.weight(1f)
-            ) { tab ->
+            CompositionLocalProvider(LocalTabRetapCoordinator provides retapCoordinator) {
+                AnimatedContent(
+                    targetState = StudyTab.entries[selectedTab],
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val offset = { width: Int -> if (forward) width / 10 else -width / 10 }
+                        val exitOffset = { width: Int -> if (forward) -width / 12 else width / 12 }
+                        (slideInHorizontally(tween(220), initialOffsetX = offset) + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(180), targetOffsetX = exitOffset) + fadeOut(tween(150)))
+                    },
+                    label = "study_tab_content",
+                    modifier = Modifier.weight(1f)
+                ) { tab ->
                 when (tab) {
                     StudyTab.SEARCH -> AdvancedSearchView(
                         viewModel = viewModel,
@@ -178,6 +216,7 @@ fun StudyScreen(
                         bottomPadding = bottomPadding
                     )
                 }
+            }
             }
         }
     }

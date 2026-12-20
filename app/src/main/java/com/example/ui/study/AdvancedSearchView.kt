@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,9 +54,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.components.EmptyState
 import com.example.core.components.LoadingState
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.OriaTypographyTokens
@@ -86,7 +88,11 @@ fun AdvancedSearchView(
         BibleSearchEngine.suggestions(state.query, searchHistory.map { it.query })
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
@@ -379,28 +385,47 @@ fun AdvancedSearchView(
     }
 
     if (showBookFilterModal) {
-        NeumorphicModal(
+        var bookFilterQuery by remember { mutableStateOf("") }
+        val matchingBooks = remember(bookFilterQuery) {
+            val q = bookFilterQuery.trim().lowercase()
+            if (q.isEmpty()) CanonicalBibleCatalog.books
+            else CanonicalBibleCatalog.books.filter {
+                it.englishName.lowercase().contains(q) || it.usfmCode.lowercase().contains(q)
+            }
+        }
+        NeumorphicBottomSheet(
             onDismissRequest = { showBookFilterModal = false },
             title = "Filter by Book",
             subtitle = "Scope full-text search to a single canonical book"
         ) {
+            NeumorphicInput(
+                value = bookFilterQuery,
+                onValueChange = { bookFilterQuery = it },
+                placeholder = "Search 66 books...",
+                leadingIcon = Icons.Rounded.Search,
+                onClear = { bookFilterQuery = "" },
+                testTag = "search_book_filter_input"
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                item {
-                    StudyPillChip(
-                        label = "All 66 Books",
-                        selected = state.bookUsfmCode == null,
-                        onClick = {
-                            viewModel.setSearchBook(null)
-                            showBookFilterModal = false
-                        }
-                    )
+                if (bookFilterQuery.isBlank()) {
+                    item {
+                        StudyPillChip(
+                            label = "All 66 Books",
+                            selected = state.bookUsfmCode == null,
+                            onClick = {
+                                viewModel.setSearchBook(null)
+                                showBookFilterModal = false
+                            }
+                        )
+                    }
                 }
-                items(CanonicalBibleCatalog.books, key = { it.usfmCode }) { spec ->
+                items(matchingBooks, key = { it.usfmCode }) { spec ->
                     val selected = state.bookUsfmCode == spec.usfmCode && state.scope == SearchScope.BOOK
                     Row(
                         modifier = Modifier

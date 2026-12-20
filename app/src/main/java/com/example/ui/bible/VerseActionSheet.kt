@@ -315,7 +315,7 @@ fun BookmarkFolderSaveModal(
     var selectedFolder by remember { mutableStateOf<Long?>(null) }
     var newFolderName by remember { mutableStateOf("") }
 
-    NeumorphicModal(onDismissRequest = onDismiss, title = title, subtitle = subtitle) {
+    NeumorphicBottomSheet(onDismissRequest = onDismiss, title = title, subtitle = subtitle) {
         Text("BOOKMARK TYPE", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -420,11 +420,10 @@ fun VerseNoteModal(
     var body by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = heading,
-        subtitle = subtitle,
-        testTag = "verse_note_modal"
+        subtitle = subtitle
     ) {
         NeumorphicInput(
             value = title,

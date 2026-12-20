@@ -3,10 +3,13 @@ package com.example.ui.bible
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,6 +61,11 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -86,10 +95,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.components.ErrorState
+import com.example.core.components.HideTabBarWhile
 import com.example.core.components.LoadingState
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.LocalTabRetapCoordinator
+import com.example.core.components.NeumorphicTooltipIconButton
+import com.example.core.components.RegisterScrollToTop
+import com.example.core.components.TabRetapCoordinator
+import com.example.core.components.TabRetapEffect
 import com.example.core.components.VerseTile
 import com.example.core.components.rememberOriaClipboardCopy
 import com.example.core.designsystem.HighlightSwatch
@@ -102,6 +117,7 @@ import com.example.domain.ai.AiContextPassage
 import com.example.domain.ai.AiLaunchRequest
 import com.example.domain.ai.AiStudyMode
 import com.example.domain.ai.AiWorkspaceTab
+import com.example.domain.audio.ScriptureAudioService
 import com.example.domain.audio.VoiceNavCommand
 import com.example.domain.audio.VoiceNavigationParser
 import com.example.domain.reference.BookIntroductionsData
@@ -112,6 +128,7 @@ import kotlin.math.abs
 @Composable
 fun BibleScreen(
     viewModel: OriaViewModel,
+    reTapSignal: Int = 0,
     onAskAiWithPrompt: (String) -> Unit,
     onLaunchAiStudy: ((AiLaunchRequest) -> Unit)? = null,
     onOpenStudyTab: ((Int) -> Unit)? = null,
@@ -145,6 +162,7 @@ fun BibleScreen(
     var showCompareSheet by remember { mutableStateOf(false) }
     var showCrossRefSheet by remember { mutableStateOf(false) }
     var showAudioSheet by remember { mutableStateOf(false) }
+    var showVoiceSelectorSheet by remember { mutableStateOf(false) }
     var showBookIntroSheet by remember { mutableStateOf(false) }
     var shareCardTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var bookmarkModalTarget by remember { mutableStateOf<List<VerseEntity>?>(null) }
@@ -200,6 +218,39 @@ fun BibleScreen(
     }
 
     val listState = rememberLazyListState()
+    val retapCoordinator = remember { TabRetapCoordinator() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTabRetapCoordinator provides retapCoordinator
+    ) {
+        RegisterScrollToTop(listState)
+    }
+    TabRetapEffect(
+        reTapSignal = reTapSignal,
+        coordinator = retapCoordinator,
+        onResetToFirstScreen = {
+            val hadOverlay = showBookPicker || showTranslationSheet || showAppearanceSheet ||
+                showCompareSheet || showCrossRefSheet || showAudioSheet || showVoiceSelectorSheet ||
+                showBookIntroSheet || shareCardTarget != null || bookmarkModalTarget != null ||
+                selectedVerse != null || noteDialogTarget != null || multiSelectedIds.isNotEmpty()
+            if (hadOverlay) {
+                showBookPicker = false
+                showTranslationSheet = false
+                showAppearanceSheet = false
+                showCompareSheet = false
+                showCrossRefSheet = false
+                showAudioSheet = false
+                showVoiceSelectorSheet = false
+                showBookIntroSheet = false
+                shareCardTarget = null
+                bookmarkModalTarget = null
+                selectedVerse = null
+                noteDialogTarget = null
+                multiSelectedIds = emptySet()
+            } else {
+                showBookPicker = true
+            }
+        }
+    )
 
     val bookmarkedIds = remember(bookmarks) { bookmarks.map { it.verseId }.toSet() }
     val favouriteIds = remember(favourites) { favourites.map { it.verseId }.toSet() }
@@ -210,6 +261,23 @@ fun BibleScreen(
     val noteVerseIds = remember(notes) { notes.mapNotNull { it.verseId }.toSet() }
 
     val isMultiSelectActive = multiSelectedIds.isNotEmpty()
+    HideTabBarWhile(
+        isMultiSelectActive ||
+            noteDialogTarget != null ||
+            bookmarkModalTarget != null ||
+            shareCardTarget != null ||
+            showBookPicker ||
+            showTranslationSheet ||
+            showCompareSheet ||
+            showAppearanceSheet ||
+            showCrossRefSheet ||
+            showAudioSheet ||
+            showVoiceSelectorSheet ||
+            showBookIntroSheet
+    )
+    BackHandler(enabled = isMultiSelectActive) {
+        multiSelectedIds = emptySet()
+    }
     val multiSelectedVerses = remember(readerState.verses, multiSelectedIds) {
         readerState.verses.filter { it.id in multiSelectedIds }.sortedBy { it.verseNumber }
     }
@@ -243,6 +311,21 @@ fun BibleScreen(
         if (idx >= 0) {
             listState.animateScrollToItem(idx + 1) // +1 for chapter editorial header
             viewModel.consumeScrollToVerse()
+        }
+    }
+
+    // Ebook-style read-along: smoothly follow the currently spoken verse while reading aloud
+    LaunchedEffect(audioState.activeVerseNumber, audioState.activeTitle, audioState.isSpeaking) {
+        val spokenVerse = audioState.activeVerseNumber ?: return@LaunchedEffect
+        if (!audioState.isSpeaking) return@LaunchedEffect
+        val currentBook = readerState.currentBook ?: return@LaunchedEffect
+        val currentChapter = readerState.currentChapter ?: return@LaunchedEffect
+        val activeChapterTitle = "${currentBook.name} ${currentChapter.chapterNumber}"
+        if (audioState.activeTitle == activeChapterTitle) {
+            val idx = readerState.verses.indexOfFirst { it.verseNumber == spokenVerse }
+            if (idx >= 0) {
+                listState.animateScrollToItem((idx + 1).coerceAtLeast(0))
+            }
         }
     }
 
@@ -357,6 +440,180 @@ fun BibleScreen(
                         onClick = { showAudioSheet = true },
                         testTag = "bible_audio_btn"
                     )
+                }
+            }
+
+            // Synchronized Read-Along Progress & Quick Control Bar
+            val activeChapterTitle = "${readerState.currentBook?.name.orEmpty()} ${readerState.currentChapter?.chapterNumber ?: ""}".trim()
+            val isCurrentChapterAudioActive = (audioState.isSpeaking || audioState.isPaused) &&
+                audioState.activeTitle == activeChapterTitle &&
+                !audioState.isLocalFilePlayback
+            val readAlongProgressTarget = remember(audioState.queueIndex, audioState.queueSize, audioState.isSpeaking) {
+                if (audioState.queueSize > 0) {
+                    ((audioState.queueIndex + 1).toFloat() / audioState.queueSize.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+            }
+            val animatedReadAlongProgress by animateFloatAsState(
+                targetValue = readAlongProgressTarget,
+                animationSpec = tween(durationMillis = 360),
+                label = "read_along_progress"
+            )
+            val activePersonaName = remember(audioState.activePersonaId) {
+                ScriptureAudioService.NARRATOR_PERSONAS.firstOrNull { it.id == audioState.activePersonaId }?.name
+                    ?: "Custom Voice"
+            }
+
+            AnimatedVisibility(
+                visible = isCurrentChapterAudioActive,
+                enter = fadeIn(tween(200)) + slideInVertically { -it / 2 },
+                exit = fadeOut(tween(180)) + slideOutVertically { -it / 2 }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = tokens.spacing.screenHorizontal, vertical = 6.dp)
+                        .neumorphicRaised(
+                            cornerRadius = tokens.radius.lg,
+                            elevation = OriaElevation.SOFT,
+                            colors = colors,
+                            customSurface = colors.surfaceElevated,
+                            accentRim = true
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(colors.primaryAccentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = activePersonaName,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val trackerSubtitle = buildString {
+                                if (audioState.activeVerseNumber != null) {
+                                    append("Verse ${audioState.activeVerseNumber}")
+                                    if (audioState.queueSize > 0) append(" · ${audioState.queueIndex + 1}/${audioState.queueSize}")
+                                } else {
+                                    append(if (audioState.isPaused) "Paused" else "Reading chapter")
+                                }
+                                append(" · ${String.format("%.2fx", audioState.pitch)} pitch")
+                            }
+                            Text(
+                                text = trackerSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primaryAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        NeumorphicIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Stop read-along",
+                            onClick = { viewModel.stopAudio() },
+                            size = 48.dp,
+                            elevation = OriaElevation.SUBTLE,
+                            testTag = "read_along_stop_btn"
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { animatedReadAlongProgress },
+                        color = colors.primaryAccent,
+                        trackColor = colors.divider,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NeumorphicIconButton(
+                                icon = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous verse",
+                                onClick = { viewModel.skipAudioPrev() },
+                                size = 48.dp,
+                                elevation = OriaElevation.SUBTLE,
+                                testTag = "read_along_prev_btn"
+                            )
+                            NeumorphicIconButton(
+                                icon = if (audioState.isSpeaking) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (audioState.isSpeaking) "Pause read-along" else "Resume read-along",
+                                active = audioState.isSpeaking,
+                                onClick = {
+                                    if (audioState.isSpeaking) viewModel.pauseAudio() else viewModel.resumeAudio()
+                                },
+                                size = 48.dp,
+                                elevation = OriaElevation.SUBTLE,
+                                testTag = "read_along_play_pause_btn"
+                            )
+                            NeumorphicIconButton(
+                                icon = Icons.Rounded.SkipNext,
+                                contentDescription = "Next verse",
+                                onClick = { viewModel.skipAudioNext() },
+                                size = 48.dp,
+                                elevation = OriaElevation.SUBTLE,
+                                testTag = "read_along_next_btn"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .neumorphicRaised(
+                                    cornerRadius = tokens.radius.pill,
+                                    elevation = OriaElevation.SUBTLE,
+                                    colors = colors,
+                                    accentRim = true
+                                )
+                                .clip(RoundedCornerShape(tokens.radius.pill))
+                                .clickable(role = Role.Button) { showVoiceSelectorSheet = true }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("read_along_voice_btn"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = "Choose narrator voice and pitch",
+                                tint = colors.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Voices",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.primaryAccent,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -509,17 +766,17 @@ fun BibleScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (activeBookIntro != null) {
-                                            NeumorphicIconButton(
+                                            NeumorphicTooltipIconButton(
                                                 icon = Icons.AutoMirrored.Outlined.MenuBook,
-                                                contentDescription = "Book introduction and overview",
+                                                tooltipText = "Book introduction & overview",
                                                 onClick = { showBookIntroSheet = true },
                                                 elevation = OriaElevation.SUBTLE,
                                                 testTag = "bible_book_intro_btn"
                                             )
                                         }
-                                        NeumorphicIconButton(
+                                        NeumorphicTooltipIconButton(
                                             icon = Icons.AutoMirrored.Rounded.CompareArrows,
-                                            contentDescription = "Compare translations side by side",
+                                            tooltipText = "Compare translations side by side",
                                             onClick = {
                                                 viewModel.loadComparison()
                                                 showCompareSheet = true
@@ -527,9 +784,9 @@ fun BibleScreen(
                                             elevation = OriaElevation.SUBTLE,
                                             testTag = "bible_compare_btn"
                                         )
-                                        NeumorphicIconButton(
+                                        NeumorphicTooltipIconButton(
                                             icon = Icons.Outlined.BookmarkAdd,
-                                            contentDescription = "Bookmark this chapter",
+                                            tooltipText = "Bookmark this chapter",
                                             onClick = {
                                                 val first = readerState.verses.firstOrNull()
                                                 if (first != null) {
@@ -540,9 +797,9 @@ fun BibleScreen(
                                             elevation = OriaElevation.SUBTLE,
                                             testTag = "bible_bookmark_chapter_btn"
                                         )
-                                        NeumorphicIconButton(
+                                        NeumorphicTooltipIconButton(
                                             icon = if (isChapterPlaying) Icons.Rounded.GraphicEq else Icons.AutoMirrored.Rounded.VolumeUp,
-                                            contentDescription = "Listen to chapter via TTS",
+                                            tooltipText = "Listen to chapter (Ebook Audio)",
                                             active = isChapterPlaying,
                                             onClick = { showAudioSheet = true },
                                             elevation = OriaElevation.SUBTLE,
@@ -563,7 +820,16 @@ fun BibleScreen(
                             items(readerState.verses, key = { it.id }) { verse ->
                                 val isSingleSelected = selectedVerse?.id == verse.id
                                 val isMultiPicked = verse.id in multiSelectedIds
-                                VerseTile(
+                                    val isVerseBeingSpoken = (audioState.isSpeaking || audioState.isPaused) && (
+                                        audioState.activeLabel == "VERSE_${verse.id}" ||
+                                            (audioState.activeVerseNumber == verse.verseNumber && audioState.activeTitle == "${verse.bookName} ${verse.chapterNumber}")
+                                    )
+                                    val spokenWordRange = if (isVerseBeingSpoken && audioState.spokenRangeStart >= 0 && audioState.spokenRangeEnd > audioState.spokenRangeStart) {
+                                        audioState.spokenRangeStart until audioState.spokenRangeEnd
+                                    } else {
+                                        null
+                                    }
+                                    VerseTile(
                                     verseNumber = verse.verseNumber,
                                     text = verse.text,
                                     fontScale = settings.fontScale,
@@ -583,10 +849,9 @@ fun BibleScreen(
                                     hasNote = verse.id in noteVerseIds,
                                     isSelected = isSingleSelected || isMultiPicked,
                                     isMultiSelectActive = isMultiSelectActive,
-                                    isBeingSpoken = audioState.isSpeaking && (
-                                        audioState.activeLabel == "VERSE_${verse.id}" ||
-                                            (audioState.activeVerseNumber == verse.verseNumber && audioState.activeTitle == "${verse.bookName} ${verse.chapterNumber}")
-                                    ),
+                                    isBeingSpoken = isVerseBeingSpoken,
+                                    spokenRange = spokenWordRange,
+                                    dimForAudioFocus = isCurrentChapterAudioActive && audioState.isSpeaking && !isVerseBeingSpoken,
                                     onLongClick = {
                                         multiSelectedIds = if (isMultiPicked) {
                                             multiSelectedIds - verse.id
@@ -689,10 +954,11 @@ fun BibleScreen(
             visible = isMultiSelectActive,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = if (settings.fullScreenReading) 84.dp else (bottomPadding.calculateBottomPadding() + 8.dp)
+                    bottom = if (settings.fullScreenReading) 84.dp else 18.dp
                 ),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 }
@@ -1097,8 +1363,12 @@ fun BibleScreen(
             onStop = { viewModel.stopAudio() },
             onPrev = { viewModel.skipAudioPrev() },
             onNext = { viewModel.skipAudioNext() },
+            onPrevChapter = { viewModel.skipAudioChapter(forward = false) },
+            onNextChapter = { viewModel.skipAudioChapter(forward = true) },
             onSetSpeed = { viewModel.setAudioSpeed(it) },
+            onSetPitch = { viewModel.setAudioPitch(it) },
             onSelectVoice = { viewModel.selectAudioVoice(it) },
+            onPreviewVoice = { viewModel.previewAudioVoice(it) },
             onSetVerseByVerse = { viewModel.setAudioVerseByVerse(it) },
             onSetAutoAdvance = { viewModel.setAudioAutoAdvance(it) },
             onSetSleepTimer = { viewModel.setAudioSleepTimer(it) },
@@ -1117,7 +1387,24 @@ fun BibleScreen(
             onImportAudioFile = { uri, title ->
                 viewModel.playImportedAudioFile(uri, title)
                 viewModel.notifyMessage("Playing imported audio: $title")
+            },
+            onOpenVoiceSelector = {
+                showAudioSheet = false
+                showVoiceSelectorSheet = true
             }
+        )
+    }
+
+    // Dedicated Narrator Persona & Voice Selector Modal
+    if (showVoiceSelectorSheet) {
+        VoiceSelectorModal(
+            audioState = audioState,
+            onDismiss = { showVoiceSelectorSheet = false },
+            onSelectPersona = { viewModel.applyNarratorPersona(it) },
+            onSetPitch = { viewModel.setAudioPitch(it) },
+            onSelectVoice = { viewModel.selectAudioVoice(it) },
+            onPreviewVoice = { viewModel.previewAudioVoice(it) },
+            onPreviewCurrent = { viewModel.previewCurrentAudioVoice() }
         )
     }
 

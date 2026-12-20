@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,8 +76,12 @@ import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
 import com.example.core.components.NeumorphicProgressRing
+import com.example.core.components.NeumorphicTooltipIconButton
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.components.ScriptureCard
 import com.example.core.components.SectionHeader
+import com.example.core.components.TabRetapCoordinator
+import com.example.core.components.TabRetapEffect
 import com.example.core.components.rememberOriaClipboardCopy
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
@@ -93,6 +98,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     viewModel: OriaViewModel,
+    reTapSignal: Int = 0,
     onOpenBibleChapter: (String, Int) -> Unit,
     onOpenStudyPlans: () -> Unit,
     onOpenStudyBookmarks: () -> Unit,
@@ -116,6 +122,23 @@ fun HomeScreen(
     val libraryStats by viewModel.libraryStats.collectAsStateWithLifecycle()
 
     var devotionalExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val retapCoordinator = remember { TabRetapCoordinator() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.example.core.components.LocalTabRetapCoordinator provides retapCoordinator
+    ) {
+        RegisterScrollToTop(listState)
+    }
+    TabRetapEffect(
+        reTapSignal = reTapSignal,
+        coordinator = retapCoordinator,
+        onResetToFirstScreen = {
+            devotionalExpanded = false
+            if (homeState.searchQuery.isNotBlank()) {
+                viewModel.updateSearchQuery("")
+            }
+        }
+    )
 
     val formattedDate = remember {
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
@@ -131,6 +154,7 @@ fun HomeScreen(
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = tokens.dimensions.maxContentWidth)
@@ -189,14 +213,14 @@ fun HomeScreen(
                         )
                     }
 
-                    NeumorphicIconButton(
+                    NeumorphicTooltipIconButton(
                         icon = when (settings.themeMode) {
                             OriaThemeMode.LIGHT -> Icons.Outlined.LightMode
                             OriaThemeMode.SEPIA -> Icons.Outlined.WbTwilight
                             OriaThemeMode.DARK -> Icons.Outlined.DarkMode
                             OriaThemeMode.AMOLED -> Icons.Rounded.Contrast
                         },
-                        contentDescription = "Cycle theme mode (currently ${settings.themeMode.displayName})",
+                        tooltipText = "Switch theme (${settings.themeMode.displayName})",
                         onClick = { viewModel.cycleThemeMode() },
                         size = 50.dp,
                         tint = colors.primaryAccent,

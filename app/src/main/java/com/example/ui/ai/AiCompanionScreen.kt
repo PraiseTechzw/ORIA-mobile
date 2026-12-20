@@ -1,6 +1,8 @@
 package com.example.ui.ai
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -28,9 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.LocalTabRetapCoordinator
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.TabRetapCoordinator
+import com.example.core.components.TabRetapEffect
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -59,6 +67,7 @@ import com.example.domain.ai.AiWorkspaceTab
 @Composable
 fun AiCompanionScreen(
     aiViewModel: AiCompanionViewModel,
+    reTapSignal: Int = 0,
     installedTranslations: List<TranslationEntity> = emptyList(),
     pendingLaunch: AiLaunchRequest? = null,
     onConsumePendingLaunch: () -> Unit = {},
@@ -71,6 +80,26 @@ fun AiCompanionScreen(
     val colors = tokens.colors
     val uiState by aiViewModel.uiState.collectAsStateWithLifecycle()
     var showHistoryModal by remember { mutableStateOf(false) }
+    val retapCoordinator = remember { TabRetapCoordinator() }
+    val isQuizFocused = uiState.activeTab == AiWorkspaceTab.QUIZZES &&
+        (uiState.quizState as? GeneratorState.Ready)?.data?.isFinished == false
+
+    HideTabBarWhile(isQuizFocused || showHistoryModal)
+    BackHandler(enabled = isQuizFocused) {
+        aiViewModel.closeActiveQuiz()
+    }
+
+    TabRetapEffect(
+        reTapSignal = reTapSignal,
+        coordinator = retapCoordinator,
+        onResetToFirstScreen = {
+            if (showHistoryModal) {
+                showHistoryModal = false
+            } else if (uiState.activeTab != AiWorkspaceTab.CHAT) {
+                aiViewModel.selectTab(AiWorkspaceTab.CHAT)
+            }
+        }
+    )
 
     LaunchedEffect(pendingLaunch) {
         if (pendingLaunch != null) {
@@ -127,73 +156,87 @@ fun AiCompanionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    AiLanguageTogglePill(
-                        language = uiState.language,
-                        onSelect = { aiViewModel.setLanguage(it) }
-                    )
-                    NeumorphicIconButton(
-                        icon = Icons.Outlined.History,
-                        contentDescription = "AI conversation history",
-                        onClick = { showHistoryModal = true },
-                        elevation = OriaElevation.SUBTLE,
-                        testTag = "ai_history_btn"
-                    )
-                    if (uiState.activeTab == AiWorkspaceTab.CHAT) {
+                    if (isQuizFocused) {
                         NeumorphicIconButton(
-                            icon = Icons.Rounded.AddComment,
-                            contentDescription = "New conversation",
-                            onClick = { aiViewModel.startNewConversation() },
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Exit active quiz",
+                            onClick = { aiViewModel.closeActiveQuiz() },
                             elevation = OriaElevation.SUBTLE,
-                            testTag = "ai_new_chat_btn"
+                            testTag = "ai_quiz_exit_btn"
                         )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(tokens.spacing.sm))
-
-            // 6-Workspace Scrollable Neumorphic Tab Bar
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(AiWorkspaceTab.entries) { tab ->
-                    val selected = tab == uiState.activeTab
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 46.dp)
-                            .testTag("ai_tab_${tab.name.lowercase()}")
-                            .then(
-                                if (selected) {
-                                    Modifier.neumorphicInset(cornerRadius = tokens.radius.pill, colors = colors, depth = 3.dp)
-                                } else {
-                                    Modifier.neumorphicRaised(cornerRadius = tokens.radius.pill, elevation = OriaElevation.SUBTLE, colors = colors)
-                                }
+                    } else {
+                        AiLanguageTogglePill(
+                            language = uiState.language,
+                            onSelect = { aiViewModel.setLanguage(it) }
+                        )
+                        NeumorphicIconButton(
+                            icon = Icons.Outlined.History,
+                            contentDescription = "AI conversation history",
+                            onClick = { showHistoryModal = true },
+                            elevation = OriaElevation.SUBTLE,
+                            testTag = "ai_history_btn"
+                        )
+                        if (uiState.activeTab == AiWorkspaceTab.CHAT) {
+                            NeumorphicIconButton(
+                                icon = Icons.Rounded.AddComment,
+                                contentDescription = "New conversation",
+                                onClick = { aiViewModel.startNewConversation() },
+                                elevation = OriaElevation.SUBTLE,
+                                testTag = "ai_new_chat_btn"
                             )
-                            .clip(RoundedCornerShape(tokens.radius.pill))
-                            .clickable(role = Role.Tab) { aiViewModel.selectTab(tab) }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) colors.primaryAccent else colors.textSecondary
-                        )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(tokens.spacing.sm))
 
-            AnimatedContent(
-                targetState = uiState.activeTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "ai_workspace_tab",
-                modifier = Modifier.weight(1f)
-            ) { tab ->
+            // 6-Workspace Scrollable Neumorphic Tab Bar (hidden during active quiz focus)
+            AnimatedVisibility(visible = !isQuizFocused) {
+                Column {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(AiWorkspaceTab.entries) { tab ->
+                            val selected = tab == uiState.activeTab
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("ai_tab_${tab.name.lowercase()}")
+                                    .then(
+                                        if (selected) {
+                                            Modifier.neumorphicInset(cornerRadius = tokens.radius.pill, colors = colors, depth = 3.dp)
+                                        } else {
+                                            Modifier.neumorphicRaised(cornerRadius = tokens.radius.pill, elevation = OriaElevation.SUBTLE, colors = colors)
+                                        }
+                                    )
+                                    .clip(RoundedCornerShape(tokens.radius.pill))
+                                    .clickable(role = Role.Tab) { aiViewModel.selectTab(tab) }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) colors.primaryAccent else colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(tokens.spacing.sm))
+                }
+            }
+
+            CompositionLocalProvider(LocalTabRetapCoordinator provides retapCoordinator) {
+                AnimatedContent(
+                    targetState = uiState.activeTab,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "ai_workspace_tab",
+                    modifier = Modifier.weight(1f)
+                ) { tab ->
                 when (tab) {
                     AiWorkspaceTab.CHAT -> AiChatTabView(
                         uiState = uiState,
@@ -237,6 +280,7 @@ fun AiCompanionScreen(
                         bottomPadding = bottomPadding
                     )
                 }
+            }
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.example.ui.study
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +104,19 @@ fun BiblicalMapCanvas(
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "route_dash"
     )
+    val travelerProgress by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(6400, easing = LinearEasing), RepeatMode.Restart),
+        label = "route_traveler"
+    )
+    val routeReveal = remember(activeRoute?.id) { Animatable(0f) }
+    LaunchedEffect(activeRoute?.id) {
+        if (activeRoute != null) {
+            routeReveal.snapTo(0f)
+            routeReveal.animateTo(1f, animationSpec = tween(950, easing = FastOutSlowInEasing))
+        }
+    }
 
     val seaTop = if (isDark) Color(0xFF1A2A38) else Color(0xFFCDE1EB)
     val seaBottom = if (isDark) Color(0xFF13202B) else Color(0xFFBDD6E4)
@@ -278,26 +294,61 @@ fun BiblicalMapCanvas(
                 }
             }
 
-            // Active Route Path Overlay
+            // Active Route Path Overlay with Progressive Draw + Animated Traveler Beacon
             if (activeRoute != null && activeRoute.waypoints.size >= 2) {
-                for (i in 0 until activeRoute.waypoints.lastIndex) {
+                val segCount = activeRoute.waypoints.lastIndex
+                val revealedUnits = routeReveal.value * segCount
+                val validSegments = mutableListOf<Pair<Offset, Offset>>()
+                for (i in 0 until segCount) {
                     val fromStop = activeRoute.waypoints[i]
                     val toStop = activeRoute.waypoints[i + 1]
                     val pFrom = WorldExplorerData.placeById[fromStop.placeId] ?: continue
                     val pTo = WorldExplorerData.placeById[toStop.placeId] ?: continue
                     val start = project(pFrom.lat, pFrom.lon, w, h)
                     val end = project(pTo.lat, pTo.lon, w, h)
+                    validSegments.add(start to end)
+
+                    val segFrac = (revealedUnits - i).coerceIn(0f, 1f)
+                    if (segFrac <= 0f) continue
+                    val partialEnd = Offset(
+                        x = start.x + (end.x - start.x) * segFrac,
+                        y = start.y + (end.y - start.y) * segFrac
+                    )
                     val uncertainSegment = activeRoute.isReconstructionUncertain || fromStop.isUncertain || toStop.isUncertain
+                    // Subtle soft glow under active route
+                    drawLine(
+                        color = (if (uncertainSegment) markerUncertain else markerPrimary).copy(alpha = 0.22f),
+                        start = start,
+                        end = partialEnd,
+                        strokeWidth = 7f,
+                        cap = StrokeCap.Round
+                    )
                     drawLine(
                         color = if (uncertainSegment) markerUncertain else markerPrimary,
                         start = start,
-                        end = end,
+                        end = partialEnd,
                         strokeWidth = 3.2f,
                         cap = StrokeCap.Round,
                         pathEffect = if (uncertainSegment) {
                             PathEffect.dashPathEffect(floatArrayOf(12f, 8f), dashPhase)
                         } else null
                     )
+                }
+
+                // Moving glowing traveler dot along completed route
+                if (routeReveal.value >= 0.99f && validSegments.isNotEmpty()) {
+                    val pos = travelerProgress * validSegments.size
+                    val segIdx = pos.toInt().coerceIn(0, validSegments.lastIndex)
+                    val localT = (pos - segIdx).coerceIn(0f, 1f)
+                    val (a, b) = validSegments[segIdx]
+                    val dotPos = Offset(
+                        x = a.x + (b.x - a.x) * localT,
+                        y = a.y + (b.y - a.y) * localT
+                    )
+                    val dotColor = if (activeRoute.isReconstructionUncertain) markerUncertain else markerPrimary
+                    drawCircle(color = dotColor.copy(alpha = 0.28f), radius = 10f, center = dotPos)
+                    drawCircle(color = Color.White, radius = 4.8f, center = dotPos)
+                    drawCircle(color = dotColor, radius = 2.8f, center = dotPos)
                 }
             }
 

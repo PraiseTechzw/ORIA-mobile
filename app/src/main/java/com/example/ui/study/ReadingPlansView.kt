@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,13 +62,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.components.HideTabBarWhile
+import com.example.core.components.NeumorphicBottomSheet
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicCheckboxRow
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
-import com.example.core.components.NeumorphicModal
 import com.example.core.components.NeumorphicProgressRing
+import com.example.core.components.NeumorphicTimePickerModal
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.neumorphicInset
@@ -90,9 +98,23 @@ fun ReadingPlansView(
     val plansWithProgress by viewModel.plansWithProgress.collectAsStateWithLifecycle()
     val recentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
 
+    var query by remember { mutableStateOf("") }
     var showCreateCustomModal by remember { mutableStateOf(false) }
     var reminderPlanTarget by remember { mutableStateOf<ReadingPlanEntity?>(null) }
+    var pendingDeletePlan by remember { mutableStateOf<ReadingPlanEntity?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    HideTabBarWhile(showCreateCustomModal || reminderPlanTarget != null)
+
+    val filteredPlans = remember(plansWithProgress, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) plansWithProgress
+        else plansWithProgress.filter {
+            it.plan.title.lowercase().contains(q) ||
+                it.plan.subtitle.lowercase().contains(q) ||
+                it.plan.category.lowercase().contains(q)
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -124,7 +146,11 @@ fun ReadingPlansView(
 
     val todayEpoch = remember { System.currentTimeMillis() / 86_400_000L }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)
@@ -161,9 +187,18 @@ fun ReadingPlansView(
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textTertiary
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            NeumorphicInput(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search reading plans...",
+                leadingIcon = Icons.Rounded.Search,
+                onClear = { query = "" },
+                testTag = "plans_search_input"
+            )
         }
 
-        items(plansWithProgress, key = { it.plan.id }) { pwp ->
+        items(filteredPlans, key = { it.plan.id }) { pwp ->
             var expanded by remember(pwp.plan.id) { mutableStateOf(pwp.plan.isActive) }
             val startDay = pwp.plan.startDateEpochDay ?: todayEpoch
             val elapsedDays = ((todayEpoch - startDay) + 1L).coerceAtLeast(1L).toInt()
@@ -210,7 +245,7 @@ fun ReadingPlansView(
                         NeumorphicIconButton(
                             icon = Icons.Outlined.DeleteOutline,
                             contentDescription = "Delete custom plan",
-                            onClick = { viewModel.deleteCustomPlan(pwp.plan.id) },
+                            onClick = { pendingDeletePlan = pwp.plan },
                             elevation = OriaElevation.NONE
                         )
                     }
@@ -416,6 +451,19 @@ fun ReadingPlansView(
             }
         )
     }
+
+    pendingDeletePlan?.let { plan ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete \"${plan.title}\"?",
+            message = "This removes your custom reading plan and its progress log.",
+            confirmLabel = "Delete Plan",
+            onConfirm = {
+                viewModel.deleteCustomPlan(plan.id)
+                pendingDeletePlan = null
+            },
+            onDismiss = { pendingDeletePlan = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -431,8 +479,10 @@ private fun CustomPlanModal(
     var days by remember { mutableIntStateOf(30) }
     var reminderEnabled by remember { mutableStateOf(false) }
     var reminderHour by remember { mutableIntStateOf(7) }
+    var reminderMinute by remember { mutableIntStateOf(0) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = "Create Custom Plan",
         subtitle = "Generated across real canonical chapter ranges"
@@ -464,43 +514,63 @@ private fun CustomPlanModal(
                     NeumorphicIconButton(icon = Icons.Rounded.Add, contentDescription = "More days", onClick = { days = (days + 5).coerceAtMost(365) })
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Daily Reminder", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                StudyPillChip(
-                    label = if (reminderEnabled) String.format("%02d:00", reminderHour) else "Off",
-                    selected = reminderEnabled,
-                    onClick = { reminderEnabled = !reminderEnabled }
-                )
-            }
+            NeumorphicCheckboxRow(
+                title = "Daily Reminder",
+                subtitle = if (reminderEnabled) "Scheduled at ${String.format("%02d:%02d", reminderHour, reminderMinute)}" else "Tap to add a daily reading alert",
+                checked = reminderEnabled,
+                onCheckedChange = { reminderEnabled = it },
+                testTag = "create_plan_reminder_checkbox"
+            )
             if (reminderEnabled) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { showTimePicker = true }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Reminder Hour", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeumorphicIconButton(icon = Icons.Rounded.Remove, contentDescription = "Earlier hour", onClick = { reminderHour = (reminderHour - 1 + 24) % 24 })
-                        Text(String.format("%02d:00", reminderHour), style = MaterialTheme.typography.titleSmall, color = colors.primaryAccent)
-                        NeumorphicIconButton(icon = Icons.Rounded.Add, contentDescription = "Later hour", onClick = { reminderHour = (reminderHour + 1) % 24 })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = colors.primaryAccent, modifier = Modifier.size(18.dp))
+                        Text("Reminder Time", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     }
+                    Text(
+                        text = String.format("%02d:%02d", reminderHour, reminderMinute),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.primaryAccent
+                    )
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 NeumorphicButton(text = "Cancel", onClick = onDismiss, style = NeumorphicButtonStyle.SECONDARY, modifier = Modifier.weight(1f))
                 NeumorphicButton(
                     text = "Create",
-                    onClick = { onCreate(title, description, scope, days, reminderEnabled, reminderHour, 0) },
+                    onClick = { onCreate(title, description, scope, days, reminderEnabled, reminderHour, reminderMinute) },
                     style = NeumorphicButtonStyle.PRIMARY,
                     modifier = Modifier.weight(1f),
                     testTag = "confirm_create_plan_btn"
                 )
             }
         }
+    }
+
+    if (showTimePicker) {
+        NeumorphicTimePickerModal(
+            title = "Plan Reminder Time",
+            initialHour = reminderHour,
+            initialMinute = reminderMinute,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { h, m ->
+                reminderHour = h
+                reminderMinute = m
+                showTimePicker = false
+            }
+        )
     }
 }
 
@@ -514,43 +584,46 @@ private fun ReminderConfigModal(
     var enabled by remember { mutableStateOf(plan.reminderEnabled) }
     var hour by remember { mutableIntStateOf(plan.reminderHour) }
     var minute by remember { mutableIntStateOf(plan.reminderMinute) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
-    NeumorphicModal(
+    NeumorphicBottomSheet(
         onDismissRequest = onDismiss,
         title = "Daily Reminder",
         subtitle = plan.title
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Enable Notifications", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            NeumorphicIconButton(
-                icon = if (enabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
-                contentDescription = if (enabled) "Disable reminder" else "Enable reminder",
-                active = enabled,
-                onClick = { enabled = !enabled }
-            )
-        }
+        NeumorphicCheckboxRow(
+            title = "Enable Notifications",
+            subtitle = "Applies when you tap Save",
+            checked = enabled,
+            onCheckedChange = { enabled = it },
+            testTag = "plan_reminder_enable_checkbox"
+        )
         Spacer(modifier = Modifier.height(10.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button) { showTimePicker = true }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Time", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NeumorphicIconButton(icon = Icons.Rounded.Remove, contentDescription = "Earlier 15 minutes", onClick = {
-                    val total = (hour * 60 + minute - 15 + 1440) % 1440
-                    hour = total / 60; minute = total % 60
-                })
-                Text(String.format("%02d:%02d", hour, minute), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = colors.primaryAccent)
-                NeumorphicIconButton(icon = Icons.Rounded.Add, contentDescription = "Later 15 minutes", onClick = {
-                    val total = (hour * 60 + minute + 15) % 1440
-                    hour = total / 60; minute = total % 60
-                })
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = colors.primaryAccent, modifier = Modifier.size(20.dp))
+                Column {
+                    Text("Reminder Time", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Text("Tap to open clock picker", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
+                }
             }
+            Text(
+                text = String.format("%02d:%02d", hour, minute),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.primaryAccent
+            )
         }
         Spacer(modifier = Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -562,5 +635,19 @@ private fun ReminderConfigModal(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
+
+    if (showTimePicker) {
+        NeumorphicTimePickerModal(
+            title = "Reminder Time",
+            initialHour = hour,
+            initialMinute = minute,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { h, m ->
+                hour = h
+                minute = m
+                showTimePicker = false
+            }
+        )
     }
 }

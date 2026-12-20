@@ -34,8 +34,16 @@ import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,7 +177,14 @@ fun LazyListScope.otKingsItems(
                 Text(king.evaluation, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = badgeColor)
             }
             Text("${king.name} (${king.reignYears} yrs)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.textPrimary)
-            // Visual reign length timeline bar
+            // Animated visual reign length timeline bar
+            var barShown by remember(king.id) { mutableStateOf(false) }
+            LaunchedEffect(king.id) { barShown = true }
+            val animatedBar by animateFloatAsState(
+                targetValue = if (barShown) barFraction else 0.02f,
+                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                label = "king_reign_bar"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,7 +195,7 @@ fun LazyListScope.otKingsItems(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(barFraction)
+                        .fillMaxWidth(animatedBar)
                         .height(6.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(badgeColor)

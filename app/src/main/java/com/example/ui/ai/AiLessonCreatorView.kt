@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -35,8 +36,10 @@ import com.example.core.components.ErrorState
 import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
+import com.example.core.components.NeumorphicDeleteActionSheet
 import com.example.core.components.NeumorphicIconButton
 import com.example.core.components.NeumorphicInput
+import com.example.core.components.RegisterScrollToTop
 import com.example.core.components.rememberOriaClipboardCopy
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
@@ -60,6 +63,7 @@ fun AiLessonCreatorView(
     var audienceAge by remember(uiState.selectedLessonType) {
         mutableStateOf(uiState.selectedLessonType.defaultAudience)
     }
+    var pendingDeleteLesson by remember { mutableStateOf<BibleLessonEntity?>(null) }
 
     fun formatLesson(l: BibleLessonEntity): String = buildString {
         appendLine("${l.title} (${LessonType.fromName(l.lessonType).label})")
@@ -74,7 +78,11 @@ fun AiLessonCreatorView(
         appendLine("CLOSING PRAYER PROMPT\n${l.closingPrayer}")
     }
 
+    val listState = rememberLazyListState()
+    RegisterScrollToTop(listState)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = bottomPadding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -280,12 +288,25 @@ fun AiLessonCreatorView(
                             icon = Icons.Outlined.DeleteOutline,
                             contentDescription = "Delete lesson",
                             tint = colors.error,
-                            onClick = { aiViewModel.deleteLesson(lesson.id) },
+                            onClick = { pendingDeleteLesson = lesson },
                             elevation = OriaElevation.NONE
                         )
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteLesson?.let { lesson ->
+        NeumorphicDeleteActionSheet(
+            title = "Delete lesson?",
+            message = "Permanently remove \"${lesson.title}\" from your saved lessons.",
+            confirmLabel = "Delete Lesson",
+            onConfirm = {
+                aiViewModel.deleteLesson(lesson.id)
+                pendingDeleteLesson = null
+            },
+            onDismiss = { pendingDeleteLesson = null }
+        )
     }
 }

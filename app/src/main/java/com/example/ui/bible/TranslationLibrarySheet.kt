@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.LibraryAddCheck
 import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import com.example.core.components.NeumorphicButton
 import com.example.core.components.NeumorphicButtonStyle
 import com.example.core.components.NeumorphicCard
 import com.example.core.components.NeumorphicIconButton
+import com.example.core.components.NeumorphicInput
 import com.example.core.components.NeumorphicModal
 import com.example.core.components.NeumorphicSegmentedTabs
 import com.example.core.designsystem.OriaElevation
@@ -109,11 +111,19 @@ fun TranslationLibrarySheet(
     val hasPending = availableCount > 0
     val numberFmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
 
-    val filteredTranslations = remember(translations, selectedFilter, activeCode) {
-        val base = when (selectedFilter) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredTranslations = remember(translations, selectedFilter, activeCode, searchQuery) {
+        val byTab = when (selectedFilter) {
             1 -> translations.filter { it.isInstalled }
             2 -> translations.filter { !it.isInstalled }
             else -> translations
+        }
+        val q = searchQuery.trim().lowercase()
+        val base = if (q.isEmpty()) byTab else byTab.filter {
+            it.code.lowercase().contains(q) ||
+                it.shortName.lowercase().contains(q) ||
+                it.name.lowercase().contains(q) ||
+                it.language.lowercase().contains(q)
         }
         base.sortedWith(
             compareByDescending<TranslationEntity> { it.code == activeCode && it.isInstalled }
@@ -262,6 +272,17 @@ fun TranslationLibrarySheet(
                 }
             }
         }
+
+        NeumorphicInput(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = "Search translations by name, code, or language...",
+            leadingIcon = Icons.Rounded.Search,
+            onClear = { searchQuery = "" },
+            singleLine = true,
+            testTag = "translation_library_search_input"
+        )
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Bulk Install Button
         if (hasPending && importProgress == null && selectedFilter != 1) {

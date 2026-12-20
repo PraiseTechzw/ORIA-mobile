@@ -26,15 +26,24 @@ import com.example.core.security.OriaAppLockHelper
 import com.example.domain.navigation.OriaDeepLink
 import com.example.domain.navigation.OriaDeepLinkParser
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
@@ -46,20 +55,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.core.components.NeumorphicIconButton
 import com.example.ui.bible.AudioPlayerSheet
+import com.example.ui.bible.VoiceSelectorModal
 import com.example.ui.study.StudyTab
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +90,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,9 +97,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.core.components.LocalTabBarVisibilityController
 import com.example.core.components.NeumorphicBottomNavigation
 import com.example.core.components.NeumorphicNavigationRail
 import com.example.core.components.OriaNavTab
+import com.example.core.components.TabBarVisibilityController
 import com.example.core.designsystem.OriaElevation
 import com.example.core.designsystem.OriaTheme
 import com.example.core.designsystem.OriaThemeMode
@@ -239,6 +262,7 @@ private fun OriaPrivacyLockScreen(onUnlocked: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OriaApp(
     oriaViewModel: OriaViewModel,
@@ -253,8 +277,11 @@ private fun OriaApp(
     val currentRoute = backStackEntry?.destination?.route ?: OriaNavTab.HOME.route
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val tabBarController = remember { TabBarVisibilityController() }
     var studyInitialTab by remember { mutableIntStateOf(0) }
+    var reTapSignals by remember { mutableStateOf(OriaNavTab.entries.associateWith { 0 }) }
     var showGlobalAudioSheet by remember { mutableStateOf(false) }
+    var showGlobalVoiceSelector by remember { mutableStateOf(false) }
     var showGlobalTranslationSheet by remember { mutableStateOf(false) }
     val pendingAiLaunch by oriaViewModel.pendingAiLaunch.collectAsStateWithLifecycle()
     val installedTranslations by oriaViewModel.installedTranslations.collectAsStateWithLifecycle()
@@ -265,7 +292,14 @@ private fun OriaApp(
     val settings by oriaViewModel.settings.collectAsStateWithLifecycle()
     val audioState by oriaViewModel.audioState.collectAsStateWithLifecycle()
     val readerState by oriaViewModel.readerState.collectAsStateWithLifecycle()
-    val hideNavChrome = settings.fullScreenReading && currentRoute == OriaNavTab.BIBLE.route
+    val isImeVisible = WindowInsets.isImeVisible
+    val isFocusMode = (settings.fullScreenReading && currentRoute == OriaNavTab.BIBLE.route) ||
+        !tabBarController.isTabBarVisible ||
+        showGlobalAudioSheet ||
+        showGlobalVoiceSelector ||
+        showGlobalTranslationSheet
+    val hideBottomBar = isFocusMode || isImeVisible
+    val hideNavRail = isFocusMode
 
     LaunchedEffect(oriaViewModel) {
         oriaViewModel.messages.collect { message ->
@@ -274,7 +308,11 @@ private fun OriaApp(
     }
 
     fun navigateToTab(tab: OriaNavTab) {
-        if (currentRoute == tab.route) return
+        if (currentRoute == tab.route) {
+            val next = (reTapSignals[tab] ?: 0) + 1
+            reTapSignals = reTapSignals + (tab to next)
+            return
+        }
         navController.navigate(tab.route) {
             popUpTo(OriaNavTab.HOME.route) { saveState = true }
             launchSingleTop = true
@@ -330,36 +368,80 @@ private fun OriaApp(
         }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-    ) {
-        val isExpanded = maxWidth >= 840.dp
-        val contentBottomPadding = if (isExpanded) {
-            PaddingValues(bottom = 32.dp)
-        } else {
-            PaddingValues(bottom = 112.dp)
-        }
+    CompositionLocalProvider(LocalTabBarVisibilityController provides tabBarController) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+        ) {
+            val isExpanded = maxWidth >= 840.dp
+            val animatedBottomPad by animateDpAsState(
+                targetValue = when {
+                    isExpanded -> 32.dp
+                    hideBottomBar -> 24.dp
+                    else -> 112.dp
+                },
+                animationSpec = tween(durationMillis = tokens.animation.normalMs),
+                label = "content_bottom_pad"
+            )
+            val animatedAiBottomPad by animateDpAsState(
+                targetValue = when {
+                    isExpanded -> 20.dp
+                    hideBottomBar -> 16.dp
+                    else -> 104.dp
+                },
+                animationSpec = tween(durationMillis = tokens.animation.normalMs),
+                label = "ai_bottom_pad"
+            )
+            val contentBottomPadding = PaddingValues(bottom = animatedBottomPad)
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (isExpanded && !hideNavChrome) {
-                NeumorphicNavigationRail(
-                    currentRoute = currentRoute,
-                    onNavigate = { navigateToTab(it) }
-                )
-            }
+            Row(modifier = Modifier.fillMaxSize()) {
+                AnimatedVisibility(
+                    visible = isExpanded && !hideNavRail,
+                    enter = slideInHorizontally(animationSpec = tween(220)) { -it } + fadeIn(animationSpec = tween(200)),
+                    exit = slideOutHorizontally(animationSpec = tween(180)) { -it } + fadeOut(animationSpec = tween(150))
+                ) {
+                    NeumorphicNavigationRail(
+                        currentRoute = currentRoute,
+                        onNavigate = { navigateToTab(it) }
+                    )
+                }
 
-            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                NavHost(
-                    navController = navController,
-                    startDestination = OriaNavTab.HOME.route,
-                    enterTransition = { fadeIn(animationSpec = tween(tokens.animation.normalMs)) },
-                    exitTransition = { fadeOut(animationSpec = tween(tokens.animation.fastMs)) }
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    val backdropLayer = rememberGraphicsLayer()
+                    var backdropOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { backdropOriginInRoot = it.positionInRoot() }
+                            .drawWithContent {
+                                backdropLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(backdropLayer)
+                            }
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = OriaNavTab.HOME.route,
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(tokens.animation.normalMs))
+                            },
+                    exitTransition = {
+                        fadeOut(animationSpec = tween(tokens.animation.fastMs))
+                    },
+                    popEnterTransition = {
+                        fadeIn(animationSpec = tween(tokens.animation.normalMs))
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(tokens.animation.fastMs))
+                    }
                 ) {
                     composable(OriaNavTab.HOME.route) {
                         HomeScreen(
                             viewModel = oriaViewModel,
+                            reTapSignal = reTapSignals[OriaNavTab.HOME] ?: 0,
                             onOpenBibleChapter = ::openBibleChapter,
                             onOpenStudyPlans = {
                                 studyInitialTab = StudyTab.PLANS.ordinal
@@ -377,6 +459,7 @@ private fun OriaApp(
                     composable(OriaNavTab.BIBLE.route) {
                         BibleScreen(
                             viewModel = oriaViewModel,
+                            reTapSignal = reTapSignals[OriaNavTab.BIBLE] ?: 0,
                             onAskAiWithPrompt = ::openAiWithPrompt,
                             onLaunchAiStudy = ::openAiWithLaunch,
                             onOpenStudyTab = { tabIndex ->
@@ -391,6 +474,7 @@ private fun OriaApp(
                         StudyScreen(
                             viewModel = oriaViewModel,
                             initialTab = studyInitialTab,
+                            reTapSignal = reTapSignals[OriaNavTab.STUDY] ?: 0,
                             onOpenBibleChapter = ::openBibleChapter,
                             onOpenBiblePassage = ::openBiblePassage,
                             bottomPadding = contentBottomPadding
@@ -400,23 +484,21 @@ private fun OriaApp(
                     composable(OriaNavTab.AI.route) {
                         AiCompanionScreen(
                             aiViewModel = aiViewModel,
+                            reTapSignal = reTapSignals[OriaNavTab.AI] ?: 0,
                             installedTranslations = installedTranslations,
                             pendingLaunch = pendingAiLaunch,
                             onConsumePendingLaunch = { oriaViewModel.consumePendingAiLaunch() },
                             onOpenBiblePassage = ::openBiblePassage,
                             onOpenTranslationLibrary = { showGlobalTranslationSheet = true },
                             onNotify = { oriaViewModel.notifyMessage(it) },
-                            bottomPadding = if (isExpanded) {
-                                PaddingValues(bottom = 20.dp)
-                            } else {
-                                PaddingValues(bottom = 104.dp)
-                            }
+                            bottomPadding = PaddingValues(bottom = animatedAiBottomPad)
                         )
                     }
 
                     composable(OriaNavTab.PROFILE.route) {
                         ProfileScreen(
                             viewModel = oriaViewModel,
+                            reTapSignal = reTapSignals[OriaNavTab.PROFILE] ?: 0,
                             onClearAiHistory = {
                                 aiViewModel.deleteAllConversations()
                                 oriaViewModel.notifyMessage("AI conversation history deleted")
@@ -427,18 +509,26 @@ private fun OriaApp(
                             bottomPadding = contentBottomPadding
                         )
                     }
-                }
+                        }
+                    }
 
                 // Persistent Floating Audio Bible Mini-Player across tabs
+                val miniAudioBottomPad by animateDpAsState(
+                    targetValue = if (isExpanded) 18.dp else if (hideBottomBar) 18.dp else 96.dp,
+                    animationSpec = tween(durationMillis = tokens.animation.normalMs),
+                    label = "mini_audio_bottom_pad"
+                )
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = (audioState.isSpeaking || audioState.isPaused) && !hideNavChrome,
+                    visible = (audioState.isSpeaking || audioState.isPaused) && !isFocusMode && !isImeVisible,
+                    enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(200)),
+                    exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
-                            bottom = if (isExpanded) 18.dp else 94.dp
+                            bottom = miniAudioBottomPad
                         )
                 ) {
                     Row(
@@ -459,22 +549,22 @@ private fun OriaApp(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            imageVector = if (audioState.isSpeaking) Icons.Rounded.GraphicEq else Icons.AutoMirrored.Rounded.VolumeUp,
                             contentDescription = null,
                             tint = colors.primaryAccent
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = audioState.activeTitle.ifBlank { "Audio Bible (TTS)" },
+                                text = audioState.activeTitle.ifBlank { "Audio Bible" },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val sub = when {
-                                audioState.isPaused -> "Paused · Tap for controls"
+                                audioState.isPaused -> "Paused · Tap for voices & pace"
                                 audioState.activeVerseNumber != null -> "Verse ${audioState.activeVerseNumber} · ${String.format("%.2fx", audioState.speechRate)}"
-                                else -> "Device TTS · ${String.format("%.2fx", audioState.speechRate)}"
+                                else -> "Reading · ${String.format("%.2fx", audioState.speechRate)}"
                             }
                             Text(
                                 text = sub,
@@ -485,41 +575,90 @@ private fun OriaApp(
                             )
                         }
                         NeumorphicIconButton(
+                            icon = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous chapter audio",
+                            onClick = { oriaViewModel.skipAudioChapter(forward = false) },
+                            elevation = OriaElevation.NONE,
+                            testTag = "mini_audio_prev_btn"
+                        )
+                        NeumorphicIconButton(
                             icon = if (audioState.isSpeaking) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (audioState.isSpeaking) "Pause audio" else "Resume audio",
                             onClick = { if (audioState.isSpeaking) oriaViewModel.pauseAudio() else oriaViewModel.resumeAudio() },
-                            elevation = OriaElevation.NONE
+                            elevation = OriaElevation.NONE,
+                            testTag = "mini_audio_play_pause_btn"
+                        )
+                        NeumorphicIconButton(
+                            icon = Icons.Rounded.SkipNext,
+                            contentDescription = "Next chapter audio",
+                            onClick = { oriaViewModel.skipAudioChapter(forward = true) },
+                            elevation = OriaElevation.NONE,
+                            testTag = "mini_audio_next_btn"
                         )
                         NeumorphicIconButton(
                             icon = Icons.Rounded.Close,
                             contentDescription = "Stop audio",
                             onClick = { oriaViewModel.stopAudio() },
-                            elevation = OriaElevation.NONE
+                            elevation = OriaElevation.NONE,
+                            testTag = "mini_audio_stop_btn"
                         )
                     }
                 }
 
-                // Floating Tactile Bottom Navigation for Compact & Medium screens
+                // Soft bottom atmospheric fade behind the floating pill so content melts beneath it
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !isExpanded && !hideNavChrome,
+                    visible = !isExpanded && !hideBottomBar,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(180)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        colors.background.copy(alpha = 0.28f),
+                                        colors.background.copy(alpha = 0.62f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                // Floating Frosted-Glass Pill Navigation for Compact & Medium screens
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isExpanded && !hideBottomBar,
+                    enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(200)),
+                    exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
                     NeumorphicBottomNavigation(
                         currentRoute = currentRoute,
-                        onNavigate = { navigateToTab(it) }
+                        onNavigate = { navigateToTab(it) },
+                        backdropLayer = backdropLayer,
+                        backdropOriginInRoot = backdropOriginInRoot
                     )
                 }
 
                 // Tactile Neumorphic Snackbar Host
+                val snackbarBottomPad by animateDpAsState(
+                    targetValue = if (isExpanded) 20.dp else if (hideBottomBar) 20.dp else 98.dp,
+                    animationSpec = tween(durationMillis = tokens.animation.normalMs),
+                    label = "snackbar_bottom_pad"
+                )
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
+                        .imePadding()
                         .padding(
                             start = 20.dp,
                             end = 20.dp,
-                            bottom = if (isExpanded) 20.dp else 98.dp
+                            bottom = snackbarBottomPad
                         )
                 ) { data ->
                     Box(
@@ -543,6 +682,7 @@ private fun OriaApp(
             }
         }
     }
+    }
 
     if (showGlobalAudioSheet) {
         AudioPlayerSheet(
@@ -555,15 +695,35 @@ private fun OriaApp(
             onStop = { oriaViewModel.stopAudio() },
             onPrev = { oriaViewModel.skipAudioPrev() },
             onNext = { oriaViewModel.skipAudioNext() },
+            onPrevChapter = { oriaViewModel.skipAudioChapter(forward = false) },
+            onNextChapter = { oriaViewModel.skipAudioChapter(forward = true) },
             onSetSpeed = { oriaViewModel.setAudioSpeed(it) },
+            onSetPitch = { oriaViewModel.setAudioPitch(it) },
             onSelectVoice = { oriaViewModel.selectAudioVoice(it) },
+            onPreviewVoice = { oriaViewModel.previewAudioVoice(it) },
             onSetVerseByVerse = { oriaViewModel.setAudioVerseByVerse(it) },
             onSetAutoAdvance = { oriaViewModel.setAudioAutoAdvance(it) },
             onSetSleepTimer = { oriaViewModel.setAudioSleepTimer(it) },
             onImportAudioFile = { uri, title ->
                 oriaViewModel.playImportedAudioFile(uri, title)
                 oriaViewModel.notifyMessage("Playing imported audio: $title")
+            },
+            onOpenVoiceSelector = {
+                showGlobalAudioSheet = false
+                showGlobalVoiceSelector = true
             }
+        )
+    }
+
+    if (showGlobalVoiceSelector) {
+        VoiceSelectorModal(
+            audioState = audioState,
+            onDismiss = { showGlobalVoiceSelector = false },
+            onSelectPersona = { oriaViewModel.applyNarratorPersona(it) },
+            onSetPitch = { oriaViewModel.setAudioPitch(it) },
+            onSelectVoice = { oriaViewModel.selectAudioVoice(it) },
+            onPreviewVoice = { oriaViewModel.previewAudioVoice(it) },
+            onPreviewCurrent = { oriaViewModel.previewCurrentAudioVoice() }
         )
     }
 

@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
@@ -21,21 +21,78 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class ShareCardAspectRatio(
+    val label: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val previewRatio: Float
+) {
+    PORTRAIT_4_5("Post 4:5", 1080, 1350, 4f / 5f),
+    SQUARE_1_1("Square 1:1", 1080, 1080, 1f),
+    STORY_9_16("Story 9:16", 1080, 1920, 9f / 16f)
+}
+
 enum class ShareCardStyle(
     val label: String,
     val bgTop: Int,
     val bgBottom: Int,
+    val glowColor: Int,
     val textColor: Int,
     val accentColor: Int,
     val subtleColor: Int
 ) {
-    IVORY("Ivory", 0xFFF5F1E8.toInt(), 0xFFE5DDD0.toInt(), 0xFF23201C.toInt(), 0xFF9C7638.toInt(), 0xFF6E655A.toInt()),
-    SEPIA("Parchment", 0xFFF6ECD5.toInt(), 0xFFE2CFA8.toInt(), 0xFF33261A.toInt(), 0xFF8C5B27.toInt(), 0xFF725A42.toInt()),
-    CHARCOAL("Charcoal", 0xFF272C33.toInt(), 0xFF171A1F.toInt(), 0xFFECE7DF.toInt(), 0xFFCFA75E.toInt(), 0xFFA59E92.toInt()),
-    OBSIDIAN("Gold Night", 0xFF0E0F12.toInt(), 0xFF000000.toInt(), 0xFFF4EFE6.toInt(), 0xFFD9B266.toInt(), 0xFF9B9488.toInt())
+    IVORY(
+        "Ivory",
+        0xFFF6F2E9.toInt(), 0xFFE5DDD0.toInt(), 0xFFFFFFFF.toInt(),
+        0xFF23201C.toInt(), 0xFF9C7638.toInt(), 0xFF6E655A.toInt()
+    ),
+    SEPIA(
+        "Parchment",
+        0xFFF7ECD5.toInt(), 0xFFE1CCA3.toInt(), 0xFFFFF8E8.toInt(),
+        0xFF33261A.toInt(), 0xFF8C5B27.toInt(), 0xFF725A42.toInt()
+    ),
+    DAWN_GOLD(
+        "Dawn",
+        0xFFFBF0DE.toInt(), 0xFFEBD0AE.toInt(), 0xFFFFF6E4.toInt(),
+        0xFF3A2818.toInt(), 0xFFA46A28.toInt(), 0xFF7A5D41.toInt()
+    ),
+    SANCTUARY_NAVY(
+        "Sanctuary",
+        0xFF1D2D44.toInt(), 0xFF0E1726.toInt(), 0xFF2C4568.toInt(),
+        0xFFF2EDE4.toInt(), 0xFFD9B468.toInt(), 0xFF9EADBF.toInt()
+    ),
+    OLIVE_DUSK(
+        "Olive",
+        0xFF2A3429.toInt(), 0xFF181F17.toInt(), 0xFF3C4D3B.toInt(),
+        0xFFF1EEE6.toInt(), 0xFFCDB172.toInt(), 0xFFA3AE9F.toInt()
+    ),
+    OBSIDIAN(
+        "Gold Night",
+        0xFF121418.toInt(), 0xFF040506.toInt(), 0xFF25211B.toInt(),
+        0xFFF4EFE6.toInt(), 0xFFD9B266.toInt(), 0xFF9B9488.toInt()
+    )
 }
 
 object ScriptureShareHelper {
+
+    fun formatCleanQuote(quote: String, reference: String, translationCode: String): String {
+        val cleaned = quote.trim().trim('"', '“', '”')
+        return "“$cleaned”\n— $reference ($translationCode)"
+    }
+
+    fun formatStudySummary(quote: String, reference: String, translationCode: String): String {
+        val cleaned = quote.trim().trim('"', '“', '”')
+        return buildString {
+            append("SCRIPTURE REFLECTION\n")
+            append("────────────────────\n")
+            append("“").append(cleaned).append("”\n")
+            append("— ").append(reference).append(" (").append(translationCode.uppercase(Locale.ROOT)).append(")\n\n")
+            append("Reflection prompt:\n")
+            append("• What does this passage reveal about God’s character?\n")
+            append("• How can I live this truth today?\n\n")
+            append("Shared via ORIA Bible")
+        }
+    }
 
     fun sharePlainText(context: Context, text: String, chooserTitle: String = "Share Scripture") {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -45,18 +102,33 @@ object ScriptureShareHelper {
         context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
 
+    fun shareDevotionalSummary(
+        context: Context,
+        quote: String,
+        reference: String,
+        translationCode: String
+    ) {
+        sharePlainText(
+            context = context,
+            text = formatStudySummary(quote, reference, translationCode),
+            chooserTitle = "Share Scripture Reflection"
+        )
+    }
+
     fun renderAndShareImageCard(
         context: Context,
         quote: String,
         reference: String,
         translationCode: String,
-        style: ShareCardStyle
+        style: ShareCardStyle,
+        aspectRatio: ShareCardAspectRatio = ShareCardAspectRatio.PORTRAIT_4_5
     ) {
-        val width = 1080
-        val height = 1350
+        val width = aspectRatio.widthPx
+        val height = aspectRatio.heightPx
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
+        // Background gradient
         val bgPaint = Paint().apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
@@ -66,72 +138,116 @@ object ScriptureShareHelper {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        // Subtle inset double frame
-        val framePaint = Paint().apply {
-            this.color = style.accentColor
-            alpha = 85
+        // Soft radial ambient glow behind center quote
+        val glowPaint = Paint().apply {
+            shader = RadialGradient(
+                width / 2f,
+                height * 0.44f,
+                width * 0.68f,
+                intArrayOf(style.glowColor and 0x55FFFFFF, 0x00000000),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
+
+        // Double inset sanctuary border
+        val outerMargin = 68f
+        val innerMargin = 88f
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = style.accentColor
+            alpha = 95
             this.style = Paint.Style.STROKE
             strokeWidth = 3f
         }
-        canvas.drawRoundRect(68f, 68f, width - 68f, height - 68f, 44f, 44f, framePaint)
+        canvas.drawRoundRect(
+            outerMargin, outerMargin,
+            width - outerMargin, height - outerMargin,
+            46f, 46f, framePaint
+        )
 
-        val innerPaint = Paint().apply {
-            this.color = style.accentColor
-            alpha = 38
+        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = style.accentColor
+            alpha = 42
             this.style = Paint.Style.STROKE
             strokeWidth = 1.5f
         }
-        canvas.drawRoundRect(88f, 88f, width - 88f, height - 88f, 34f, 34f, innerPaint)
+        canvas.drawRoundRect(
+            innerMargin, innerMargin,
+            width - innerMargin, height - innerMargin,
+            34f, 34f, innerPaint
+        )
+
+        // Subtle diamond corner ornaments on inner frame
+        val ornamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = style.accentColor
+            alpha = 140
+        }
+        val corners = listOf(
+            innerMargin to innerMargin + 34f,
+            width - innerMargin to innerMargin + 34f,
+            innerMargin to height - innerMargin - 34f,
+            width - innerMargin to height - innerMargin - 34f
+        )
+        corners.forEach { (cx, cy) ->
+            canvas.drawCircle(cx, cy, 4.5f, ornamentPaint)
+        }
 
         // Top Wordmark
+        val brandY = if (aspectRatio == ShareCardAspectRatio.STORY_9_16) 240f else 184f
         val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = style.accentColor
+            color = style.accentColor
             textSize = 36f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            letterSpacing = 0.28f
+            letterSpacing = 0.30f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("ORIA", width / 2f, 190f, brandPaint)
+        canvas.drawText("ORIA", width / 2f, brandY, brandPaint)
 
         // Decorative rule
-        val rulePaint = Paint().apply {
-            this.color = style.accentColor
-            alpha = 180
+        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = style.accentColor
+            alpha = 185
             strokeWidth = 3f
         }
-        canvas.drawLine(width / 2f - 48f, 224f, width / 2f + 48f, 224f, rulePaint)
+        canvas.drawLine(width / 2f - 52f, brandY + 34f, width / 2f + 52f, brandY + 34f, rulePaint)
 
-        // Scripture Quote
-        val textSizePx = when {
-            quote.length > 360 -> 40f
-            quote.length > 220 -> 48f
-            quote.length > 120 -> 58f
+        // Scripture Quote scaled cleanly for length & aspect ratio
+        val baseSize = when {
+            quote.length > 380 -> 38f
+            quote.length > 260 -> 44f
+            quote.length > 160 -> 52f
+            quote.length > 80 -> 60f
             else -> 68f
         }
+        val ratioAdjust = if (aspectRatio == ShareCardAspectRatio.SQUARE_1_1) 0.90f else 1f
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = style.textColor
-            textSize = textSizePx
+            color = style.textColor
+            textSize = baseSize * ratioAdjust
             typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
         }
-        val maxTextWidth = width - 220
+        val horizontalPadding = 112
+        val maxTextWidth = width - horizontalPadding * 2
+        val quoteDisplay = "“${quote.trim().trim('"', '“', '”')}”"
         val quoteLayout = StaticLayout.Builder
-            .obtain("“$quote”", 0, quote.length + 2, quotePaint, maxTextWidth)
+            .obtain(quoteDisplay, 0, quoteDisplay.length, quotePaint, maxTextWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(14f, 1.18f)
+            .setLineSpacing(14f, 1.20f)
             .build()
 
-        val quoteTop = ((height - quoteLayout.height) / 2f - 28f).coerceAtLeast(280f)
+        val verticalReserve = if (aspectRatio == ShareCardAspectRatio.STORY_9_16) 360f else 280f
+        val quoteTop = ((height - quoteLayout.height) / 2f - 24f).coerceAtLeast(verticalReserve * 0.85f)
         canvas.save()
-        canvas.translate(110f, quoteTop)
+        canvas.translate(horizontalPadding.toFloat(), quoteTop)
         quoteLayout.draw(canvas)
         canvas.restore()
 
         // Reference + Translation
-        val refY = (quoteTop + quoteLayout.height + 86f).coerceAtMost(height - 200f)
-        canvas.drawLine(width / 2f - 36f, refY - 40f, width / 2f + 36f, refY - 40f, rulePaint)
+        val refY = (quoteTop + quoteLayout.height + 92f).coerceAtMost(height - 190f)
+        canvas.drawLine(width / 2f - 38f, refY - 42f, width / 2f + 38f, refY - 42f, rulePaint)
 
         val refPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = style.accentColor
+            color = style.accentColor
             textSize = 40f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -139,13 +255,25 @@ object ScriptureShareHelper {
         canvas.drawText(reference, width / 2f, refY, refPaint)
 
         val trPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = style.subtleColor
-            textSize = 28f
+            color = style.subtleColor
+            textSize = 27f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            letterSpacing = 0.14f
+            letterSpacing = 0.16f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(translationCode.uppercase(), width / 2f, refY + 46f, trPaint)
+        canvas.drawText(translationCode.uppercase(Locale.ROOT), width / 2f, refY + 46f, trPaint)
+
+        // Subtle footer tag for Story format
+        if (aspectRatio == ShareCardAspectRatio.STORY_9_16) {
+            val footPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = style.subtleColor
+                alpha = 160
+                textSize = 22f
+                letterSpacing = 0.14f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("SCRIPTURE · STUDY · REFLECTION", width / 2f, height - 128f, footPaint)
+        }
 
         // Save PNG to cache/shares and share via FileProvider
         val shareDir = File(context.cacheDir, "shares").apply { mkdirs() }
@@ -159,7 +287,7 @@ object ScriptureShareHelper {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "\"$quote\" — $reference ($translationCode)")
+            putExtra(Intent.EXTRA_TEXT, formatCleanQuote(quote, reference, translationCode))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share Scripture Card"))
