@@ -47,7 +47,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.components.EmptyState
@@ -90,10 +96,13 @@ import com.example.core.designsystem.OriaTypographyTokens
 import com.example.core.designsystem.neumorphicCircle
 import com.example.core.designsystem.neumorphicInset
 import com.example.core.designsystem.neumorphicRaised
+import com.example.domain.bible.BibleEngine
 import com.example.ui.OriaViewModel
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -140,8 +149,35 @@ fun HomeScreen(
         }
     )
 
-    val formattedDate = remember {
-        SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var clockTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                clockTickMs = System.currentTimeMillis()
+                viewModel.refreshGreetingAndDate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            clockTickMs = System.currentTimeMillis()
+            viewModel.refreshGreetingAndDate()
+        }
+    }
+
+    val liveGreeting = remember(clockTickMs) {
+        val cal = Calendar.getInstance().apply { timeInMillis = clockTickMs }
+        BibleEngine().greetingForHour(cal.get(Calendar.HOUR_OF_DAY))
+    }
+
+    val formattedDate = remember(clockTickMs) {
+        SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(clockTickMs))
     }
 
     val activePlan = remember(plansWithProgress) {
@@ -195,9 +231,9 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         val greetingLine = if (settings.userDisplayName.isNotBlank()) {
-                            "${homeState.greeting}, ${settings.userDisplayName}"
+                            "$liveGreeting, ${settings.userDisplayName}"
                         } else {
-                            homeState.greeting.ifBlank { "Welcome back" }
+                            liveGreeting
                         }
                         Text(
                             text = greetingLine,

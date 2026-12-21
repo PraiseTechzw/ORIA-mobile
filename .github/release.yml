@@ -1,0 +1,28 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - wontfix
+    authors:
+      - dependabot
+  categories:
+    - title: "New Features"
+      labels:
+        - enhancement
+        - feature
+    - title: "Bug Fixes"
+      labels:
+        - bug
+        - fix
+    - title: "UI, Design & Accessibility"
+      labels:
+        - ui
+        - accessibility
+    - title: "Documentation & Legal"
+      labels:
+        - documentation
+        - legal
+    - title: "Other Changes"
+      labels:
+        - "*"

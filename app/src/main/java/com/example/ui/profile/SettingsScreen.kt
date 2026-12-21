@@ -139,6 +139,7 @@ fun SettingsScreen(
     var showTranslationLibrary by remember { mutableStateOf(false) }
     var showVoiceSelector by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var initialLegalTab by remember { mutableStateOf(LegalDocumentType.PRIVACY) }
     var showReminderTimePicker by remember { mutableStateOf(false) }
     var confirmClearSearch by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
@@ -813,9 +814,12 @@ fun SettingsScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         NeumorphicButton(
-                            text = "Privacy, Permissions & Licenses",
+                            text = "Privacy, Terms, Security & Licenses",
                             leadingIcon = Icons.Rounded.Shield,
-                            onClick = { showPrivacySheet = true },
+                            onClick = {
+                                initialLegalTab = LegalDocumentType.PRIVACY
+                                showPrivacySheet = true
+                            },
                             style = NeumorphicButtonStyle.SECONDARY,
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "settings_privacy_sheet_btn"
@@ -919,6 +923,46 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                LegalDocumentType.PRIVACY to "Privacy Policy",
+                                LegalDocumentType.TERMS to "Terms of Service",
+                                LegalDocumentType.LICENSES to "Licenses",
+                                LegalDocumentType.SECURITY to "Data Safety",
+                                LegalDocumentType.AI_NOTICE to "AI Notice",
+                                LegalDocumentType.ABOUT to "About App"
+                            ).forEach { (tab, label) ->
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .neumorphicRaised(
+                                            cornerRadius = tokens.radius.pill,
+                                            elevation = OriaElevation.SUBTLE,
+                                            colors = colors
+                                        )
+                                        .clip(RoundedCornerShape(tokens.radius.pill))
+                                        .clickable(role = Role.Button) {
+                                            initialLegalTab = tab
+                                            showPrivacySheet = true
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .testTag("settings_legal_${tab.name.lowercase()}_btn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.primaryAccent
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DeveloperSupportCard(onNotify = { viewModel.notifyMessage(it) })
                     }
                 }
             }
@@ -999,7 +1043,11 @@ fun SettingsScreen(
     }
 
     if (showPrivacySheet) {
-        PrivacySecuritySheet(onDismiss = { showPrivacySheet = false })
+        PrivacySecuritySheet(
+            initialTab = initialLegalTab,
+            onDismiss = { showPrivacySheet = false },
+            onNotify = { viewModel.notifyMessage(it) }
+        )
     }
 
     if (showTranslationLibrary) {

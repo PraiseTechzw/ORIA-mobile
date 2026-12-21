@@ -411,7 +411,7 @@ fun VoiceSelectorModal(
                         val selected = kotlin.math.abs(audioState.pitch - presetPitch) < 0.02f
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(tokens.radius.pill))
                                 .background(
                                     if (selected) colors.primaryAccent else colors.surfaceElevated
@@ -422,7 +422,7 @@ fun VoiceSelectorModal(
                                     shape = RoundedCornerShape(tokens.radius.pill)
                                 )
                                 .clickable(role = Role.RadioButton) { onSetPitch(presetPitch) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -494,7 +494,7 @@ fun VoiceSelectorModal(
                             val selected = activeFilter == key
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(tokens.radius.pill))
                                     .background(if (selected) colors.primaryAccent else colors.surfaceElevated)
                                     .border(
@@ -503,7 +503,7 @@ fun VoiceSelectorModal(
                                         shape = RoundedCornerShape(tokens.radius.pill)
                                     )
                                     .clickable(role = Role.Tab) { activeFilter = key }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -585,7 +585,11 @@ fun VoiceSelectorModal(
                                     modifier = Modifier.testTag("voice_modal_preview_${voice.name.take(18)}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                        imageVector = if (selected && audioState.isPreviewingVoice) {
+                                            Icons.Rounded.GraphicEq
+                                        } else {
+                                            Icons.AutoMirrored.Rounded.VolumeUp
+                                        },
                                         contentDescription = "Preview ${voice.displayName}",
                                         tint = if (selected) colors.primaryAccent else colors.textSecondary,
                                         modifier = Modifier.size(20.dp)

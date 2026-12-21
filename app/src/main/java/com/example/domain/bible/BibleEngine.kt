@@ -60,9 +60,9 @@ class BibleEngine {
 
     fun greetingForHour(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String =
         when (hourOfDay) {
-            in 4..11 -> "Good morning"
+            in 5..11 -> "Good morning"
             in 12..16 -> "Good afternoon"
             in 17..20 -> "Good evening"
-            else -> "Peaceful evening"
+            else -> "Good night"
         }
 }

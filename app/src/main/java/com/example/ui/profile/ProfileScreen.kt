@@ -369,7 +369,7 @@ fun ProfileScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "View Privacy, Permissions & Licenses",
+                                text = "Privacy, Terms, Licenses & Support",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.primaryAccent,
                                 modifier = Modifier.weight(1f)
@@ -428,7 +428,10 @@ fun ProfileScreen(
     }
 
     if (showPrivacySheet) {
-        PrivacySecuritySheet(onDismiss = { showPrivacySheet = false })
+        PrivacySecuritySheet(
+            onDismiss = { showPrivacySheet = false },
+            onNotify = { viewModel.notifyMessage(it) }
+        )
     }
 
     if (showTranslationLibrary) {

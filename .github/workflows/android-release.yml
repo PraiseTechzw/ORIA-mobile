@@ -1,0 +1,137 @@
+name: Release APK & AAB
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Checksum & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "clean=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Ensure debug keystore exists
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build installable Debug APK
+        run: |
+          mkdir -p release-assets
+          ./gradlew :app:assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/ORIA-${{ steps.version.outputs.tag }}-debug.apk"
+
+      - name: Decode upload keystore (if configured)
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Signing secrets not configured; publishing installable debug APK only."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed Release APK & AAB
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/ORIA-${{ steps.version.outputs.tag }}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-assets/ORIA-${{ steps.version.outputs.tag }}-release.aab"
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/my-upload-key.jks"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Extract changelog section for release
+        id: notes
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          CLEAN="${{ steps.version.outputs.clean }}"
+          OUT="release-body.md"
+          if [ -f "RELEASE_NOTES_${TAG}.md" ]; then
+            cp "RELEASE_NOTES_${TAG}.md" "$OUT"
+          elif [ -f CHANGELOG.md ]; then
+            awk "/^## \[${CLEAN}\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > "$OUT"
+          else
+            echo "Release ${TAG} of ORIA — Offline Bible Sanctuary." > "$OUT"
+          fi
+          if [ ! -s "$OUT" ]; then
+            echo "Release ${TAG} of ORIA — Offline Bible Sanctuary." > "$OUT"
+          fi
+          if [ "${{ steps.keystore.outputs.signed }}" = "false" ]; then
+            printf "\n\n> **Note:** Signed Release APK and AAB will be attached automatically once \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` are configured in GitHub repository Secrets (see \`RELEASING.md\`).\n" >> "$OUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-github-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "ORIA ${{ steps.version.outputs.tag }}"
+          body_path: release-body.md
+          generate_release_notes: true
+          files: |
+            release-assets/*

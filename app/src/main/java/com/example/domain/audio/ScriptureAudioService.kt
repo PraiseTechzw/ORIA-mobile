@@ -52,7 +52,8 @@ data class AudioQueueItem(
     val text: String,
     val verseNumber: Int? = null,
     val pauseAfterMs: Long = 0L,
-    val textOffset: Int = 0
+    val textOffset: Int = 0,
+    val rawText: String = text
 )
 
 data class AudioPlaybackState(
@@ -102,6 +103,8 @@ class ScriptureAudioService(context: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var queue: List<AudioQueueItem> = emptyList()
     private var queueCursor: Int = 0
+    @Volatile
+    private var activeUtteranceId: String? = null
     private var onQueueFinishedCallback: (() -> Unit)? = null
     private var sleepJob: Job? = null
 
@@ -117,7 +120,8 @@ class ScriptureAudioService(context: Context) {
                 engine.setPitch(_state.value.pitch)
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
-                        if (utteranceId?.startsWith("oria_preview_") == true) return
+                        if (utteranceId == null || utteranceId.startsWith("oria_preview_") || utteranceId.startsWith("oria_pause_")) return
+                        if (utteranceId != activeUtteranceId) return
                         scope.launch {
                             _state.value = _state.value.copy(
                                 isSpeaking = true,
@@ -129,12 +133,19 @@ class ScriptureAudioService(context: Context) {
                     }
 
                     override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                        if (utteranceId == null || utteranceId.startsWith("oria_preview_") || utteranceId.startsWith("oria_pause_")) return
+                        if (utteranceId == null || utteranceId != activeUtteranceId) return
                         val currentItem = queue.getOrNull(queueCursor) ?: return
-                        val mappedStart = (start - currentItem.textOffset).coerceAtLeast(0)
-                        val mappedEnd = (end - currentItem.textOffset).coerceAtLeast(mappedStart)
+                        val normStart = start - currentItem.textOffset
+                        val normEnd = end - currentItem.textOffset
+                        if (normEnd <= 0) return
+                        val (mappedStart, mappedEnd) = mapNormalizedRangeToRaw(
+                            raw = currentItem.rawText,
+                            normStart = normStart.coerceAtLeast(0),
+                            normEnd = normEnd.coerceAtLeast(normStart.coerceAtLeast(0))
+                        )
+                        if (mappedEnd <= mappedStart) return
                         scope.launch {
-                            if (_state.value.isSpeaking) {
+                            if (_state.value.isSpeaking && activeUtteranceId == utteranceId) {
                                 _state.value = _state.value.copy(
                                     spokenRangeStart = mappedStart,
                                     spokenRangeEnd = mappedEnd
@@ -150,11 +161,13 @@ class ScriptureAudioService(context: Context) {
                                 return@launch
                             }
                             if (utteranceId?.startsWith("oria_pause_") == true) return@launch
+                            if (utteranceId != null && utteranceId != activeUtteranceId) return@launch
                             if (_state.value.isPaused) return@launch
                             if (queue.isNotEmpty() && queueCursor + 1 < queue.size) {
                                 queueCursor++
                                 speakCurrentQueueItem()
                             } else {
+                                activeUtteranceId = null
                                 val finishedCb = onQueueFinishedCallback
                                 val shouldAutoAdvance = _state.value.autoAdvanceChapter && finishedCb != null
                                 releaseAudioHold()
@@ -298,6 +311,7 @@ class ScriptureAudioService(context: Context) {
         engine.setSpeechRate(_state.value.speechRate)
         engine.setPitch(_state.value.pitch)
         val utteranceId = "oria_${System.currentTimeMillis()}_$queueCursor"
+        activeUtteranceId = utteranceId
         _state.value = _state.value.copy(
             isSpeaking = true,
             isPaused = false,
@@ -378,6 +392,7 @@ class ScriptureAudioService(context: Context) {
 
     fun pause() {
         if (!_state.value.isSpeaking) return
+        activeUtteranceId = null
         _state.value = _state.value.copy(
             isPaused = true,
             isSpeaking = false,
@@ -481,6 +496,18 @@ class ScriptureAudioService(context: Context) {
             _state.value = _state.value.copy(errorMessage = "Speech engine is still initializing.")
             return
         }
+        if (_state.value.isSpeaking && !_state.value.isLocalFilePlayback) {
+            // Pause active chapter playback cleanly so previewing doesn't leave TTS stuck in speaking state
+            activeUtteranceId = null
+            releaseAudioHold()
+            _state.value = _state.value.copy(
+                isSpeaking = false,
+                isPaused = true,
+                spokenRangeStart = -1,
+                spokenRangeEnd = -1
+            )
+            OriaAudioNotificationHelper.updateNotification(appContext, _state.value)
+        }
         applySelectedVoice(voiceName)
         engine.setSpeechRate(_state.value.speechRate)
         engine.setPitch(_state.value.pitch)
@@ -544,6 +571,7 @@ class ScriptureAudioService(context: Context) {
 
     fun stop() {
         sleepJob?.cancel()
+        activeUtteranceId = null
         queue = emptyList()
         queueCursor = 0
         onQueueFinishedCallback = null
@@ -558,6 +586,7 @@ class ScriptureAudioService(context: Context) {
         _state.value = _state.value.copy(
             isSpeaking = false,
             isPaused = false,
+            isPreviewingVoice = false,
             isLocalFilePlayback = false,
             activeLabel = null,
             activeTitle = "",
@@ -735,6 +764,47 @@ class ScriptureAudioService(context: Context) {
             } else {
                 cleaned to 0
             }
+        }
+
+        /**
+         * Maps a character span from whitespace-normalized TTS text back onto the exact
+         * matching character span inside the original verse text.
+         */
+        fun mapNormalizedRangeToRaw(raw: String, normStart: Int, normEnd: Int): Pair<Int, Int> {
+            if (raw.isEmpty() || normEnd <= normStart) return 0 to 0
+            var nIdx = 0
+            var rIdx = 0
+            var mappedStart = -1
+            var mappedEnd = -1
+            var lastWasSpace = true // trims leading whitespace
+
+            while (rIdx < raw.length) {
+                val ch = raw[rIdx]
+                val isWs = ch.isWhitespace()
+                if (isWs) {
+                    val nextNonWs = run {
+                        var k = rIdx + 1
+                        while (k < raw.length && raw[k].isWhitespace()) k++
+                        if (k < raw.length) raw[k] else null
+                    }
+                    val collapsesBeforePunct = nextNonWs != null && nextNonWs in charArrayOf(';', ':', ',', '.')
+                    if (!lastWasSpace && nextNonWs != null && !collapsesBeforePunct) {
+                        if (mappedStart == -1 && nIdx >= normStart) mappedStart = rIdx
+                        if (nIdx >= normEnd && mappedEnd == -1) mappedEnd = rIdx
+                        nIdx++
+                        lastWasSpace = true
+                    }
+                } else {
+                    if (mappedStart == -1 && nIdx >= normStart) mappedStart = rIdx
+                    if (nIdx >= normEnd && mappedEnd == -1) mappedEnd = rIdx
+                    nIdx++
+                    lastWasSpace = false
+                }
+                rIdx++
+            }
+            if (mappedStart == -1) mappedStart = raw.length
+            if (mappedEnd == -1) mappedEnd = raw.length
+            return mappedStart.coerceIn(0, raw.length) to mappedEnd.coerceIn(mappedStart.coerceIn(0, raw.length), raw.length)
         }
 
         fun extractVoiceShortLabel(rawVoiceName: String, fallbackIndex: Int): String {

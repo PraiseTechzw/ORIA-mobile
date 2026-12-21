@@ -278,6 +278,9 @@ fun BibleScreen(
     BackHandler(enabled = isMultiSelectActive) {
         multiSelectedIds = emptySet()
     }
+    BackHandler(enabled = settings.fullScreenReading && !isMultiSelectActive) {
+        viewModel.setFullScreenReading(false)
+    }
     val multiSelectedVerses = remember(readerState.verses, multiSelectedIds) {
         readerState.verses.filter { it.id in multiSelectedIds }.sortedBy { it.verseNumber }
     }
@@ -352,10 +355,10 @@ fun BibleScreen(
         context.startActivity(Intent.createChooser(intent, "Share Scripture"))
     }
 
-    val chapterAudioLabel = readerState.currentBook?.let { b ->
-        readerState.currentChapter?.let { c -> "CHAPTER_${b.name}_${c.chapterNumber}" }
-    }.orEmpty()
-    val isChapterPlaying = audioState.isSpeaking && audioState.activeLabel == chapterAudioLabel
+    val currentChapterTitle = "${readerState.currentBook?.name.orEmpty()} ${readerState.currentChapter?.chapterNumber ?: ""}".trim()
+    val isChapterPlaying = (audioState.isSpeaking || audioState.isPaused) &&
+        audioState.activeTitle == currentChapterTitle &&
+        !audioState.isLocalFilePlayback
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -920,7 +923,8 @@ fun BibleScreen(
             visible = settings.fullScreenReading,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 28.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 }
         ) {

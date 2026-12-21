@@ -306,7 +306,13 @@ fun AudioPlayerSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${activeVoice?.displayName ?: "System voice"} · Pitch ${String.format("%.2fx", audioState.pitch)}",
+                            text = buildString {
+                                append(activeVoice?.displayName ?: "System voice")
+                                append(" · Pitch ${String.format("%.2fx", audioState.pitch)}")
+                                if (audioState.availableVoices.isNotEmpty()) {
+                                    append(" · ${audioState.availableVoices.size} voices")
+                                }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primaryAccent,
                             maxLines = 1,
@@ -384,11 +390,7 @@ fun AudioPlayerSheet(
                     Column {
                         Text("Voice Warmth (Tone)", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                         Text(
-                            text = when {
-                                audioState.pitch < 0.9f -> "Deeper narrative tone"
-                                audioState.pitch > 1.08f -> "Lighter, brighter tone"
-                                else -> "Balanced natural ebook tone"
-                            },
+                            text = ScriptureAudioService.pitchDescriptor(audioState.pitch),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -402,8 +404,8 @@ fun AudioPlayerSheet(
                 Slider(
                     value = audioState.pitch,
                     onValueChange = onSetPitch,
-                    valueRange = 0.72f..1.30f,
-                    steps = 28,
+                    valueRange = 0.70f..1.35f,
+                    steps = 31,
                     colors = SliderDefaults.colors(
                         thumbColor = colors.primaryAccent,
                         activeTrackColor = colors.primaryAccent,
@@ -433,8 +435,8 @@ fun AudioPlayerSheet(
                         )
                     }
                     NeumorphicButton(
-                        text = "Reset 0.98×",
-                        onClick = { onSetPitch(0.98f) },
+                        text = "Reset 0.94×",
+                        onClick = { onSetPitch(0.94f) },
                         style = NeumorphicButtonStyle.SECONDARY,
                         testTag = "audio_pitch_reset_btn"
                     )
@@ -494,8 +496,8 @@ fun AudioPlayerSheet(
                 }
             }
 
-            // Voice Library Picker (All device voices — no 8-voice cap)
-            if (audioState.availableVoices.isNotEmpty()) {
+            // Inline Voice Library fallback only when dedicated VoiceSelectorModal isn't wired
+            if (onOpenVoiceSelector == null && audioState.availableVoices.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

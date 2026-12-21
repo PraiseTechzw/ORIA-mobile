@@ -390,6 +390,13 @@ class OriaViewModel(
         )
     }
 
+    fun refreshGreetingAndDate() {
+        _homeState.value = _homeState.value.copy(
+            greeting = repository.bibleEngine.greetingForHour(),
+            devotional = repository.bibleEngine.selectDailyDevotional()
+        )
+    }
+
     fun loadChapter(
         translationCode: String = _readerState.value.translationCode,
         bookName: String,
@@ -1470,7 +1477,8 @@ class OriaViewModel(
                     text = formattedText,
                     verseNumber = v.verseNumber,
                     pauseAfterMs = (basePause * pauseScale).toLong(),
-                    textOffset = textOffset
+                    textOffset = textOffset,
+                    rawText = v.text
                 )
             }
         } else {
@@ -1488,9 +1496,7 @@ class OriaViewModel(
                 )
             )
         }
-        val startIdx = if (verseByVerse && startVerseNumber != null) {
-            readable.indexOfFirst { it.verseNumber == startVerseNumber }.coerceAtLeast(0)
-        } else 0
+        val startIdx = if (verseByVerse) targetStartIdx else 0
 
         audioService.startQueue(
             title = title,

@@ -321,6 +321,11 @@ fun AiStudyModesTabView(
                                 reference = result.analysis.reference
                             )
                             onNotify("Saved to Study Notebook")
+                        },
+                        onExploreTheme = { theme ->
+                            aiViewModel.selectStudyMode(AiStudyMode.TOPIC_STUDY)
+                            aiViewModel.updateStudyTargetInput(theme)
+                            aiViewModel.runStudyMode(AiStudyMode.TOPIC_STUDY, theme)
                         }
                     )
                 }
@@ -343,7 +348,8 @@ private fun ContextualVerseAnalysisCard(
     analysis: ContextualVerseAnalysis,
     onOpenPassage: (usfmCode: String, chapter: Int, verse: Int) -> Unit,
     onCopy: () -> Unit,
-    onSaveNote: () -> Unit
+    onSaveNote: () -> Unit,
+    onExploreTheme: (String) -> Unit
 ) {
     val colors = OriaTheme.tokens.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -412,7 +418,11 @@ private fun ContextualVerseAnalysisCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     analysis.importantThemes.forEach { theme ->
-                        StudyQuickChip(label = theme, selected = false, onClick = {})
+                        StudyQuickChip(
+                            label = theme,
+                            selected = false,
+                            onClick = { onExploreTheme(theme) }
+                        )
                     }
                 }
             }

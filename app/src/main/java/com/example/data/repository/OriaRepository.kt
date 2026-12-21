@@ -63,11 +63,11 @@ data class UserSettings(
     val userDisplayName: String = "",
     val showVerseNumbers: Boolean = true,
     val showSectionHeadings: Boolean = true,
-    val audioSpeed: Float = 1.0f,
-    val audioPitch: Float = 0.98f,
+    val audioSpeed: Float = 0.94f,
+    val audioPitch: Float = 0.94f,
     val audioVoiceName: String = "",
     val audioAutoAdvance: Boolean = true,
-    val audioVerseByVerse: Boolean = false,
+    val audioVerseByVerse: Boolean = true,
     val customHighlightColors: List<Long> = emptyList(),
     val appLockEnabled: Boolean = false
 )
@@ -679,11 +679,11 @@ class OriaRepository(
             userDisplayName = map[PreferenceKeys.USER_DISPLAY_NAME].orEmpty(),
             showVerseNumbers = map[PreferenceKeys.SHOW_VERSE_NUMBERS]?.toBooleanStrictOrNull() ?: true,
             showSectionHeadings = map[PreferenceKeys.SHOW_SECTION_HEADINGS]?.toBooleanStrictOrNull() ?: true,
-            audioSpeed = map[PreferenceKeys.AUDIO_SPEED]?.toFloatOrNull()?.coerceIn(0.6f, 1.8f) ?: 1.0f,
-            audioPitch = map[PreferenceKeys.AUDIO_PITCH]?.toFloatOrNull()?.coerceIn(0.7f, 1.35f) ?: 0.98f,
+            audioSpeed = map[PreferenceKeys.AUDIO_SPEED]?.toFloatOrNull()?.coerceIn(0.6f, 1.8f) ?: 0.94f,
+            audioPitch = map[PreferenceKeys.AUDIO_PITCH]?.toFloatOrNull()?.coerceIn(0.7f, 1.35f) ?: 0.94f,
             audioVoiceName = map[PreferenceKeys.AUDIO_VOICE_NAME].orEmpty(),
             audioAutoAdvance = map[PreferenceKeys.AUDIO_AUTO_ADVANCE]?.toBooleanStrictOrNull() ?: true,
-            audioVerseByVerse = map[PreferenceKeys.AUDIO_VERSE_BY_VERSE]?.toBooleanStrictOrNull() ?: false,
+            audioVerseByVerse = map[PreferenceKeys.AUDIO_VERSE_BY_VERSE]?.toBooleanStrictOrNull() ?: true,
             customHighlightColors = customColors,
             appLockEnabled = map[PreferenceKeys.APP_LOCK_ENABLED]?.toBooleanStrictOrNull() ?: false
         )
